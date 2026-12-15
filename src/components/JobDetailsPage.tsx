@@ -6,7 +6,7 @@ import { Sidebar } from './Sidebar';
 import { AdminSidebar } from './AdminSidebar';
 import { MobileFilterModal } from './MobileFilterModal';
 import { Footer } from './Footer';
-import { useJobContext, ADMIN_EMAILS } from '../context/JobContext';
+import { useJobContext } from '../context/JobContext';
 
 interface JobDetailsPageProps {
   job: Job;
@@ -14,15 +14,14 @@ interface JobDetailsPageProps {
 }
 
 export const JobDetailsPage: React.FC<JobDetailsPageProps> = ({ job, onBack }) => {
-  const { authUser, activeTab, profile, toggleSaveJob } = useJobContext();
+  const { activeTab, profile, toggleSaveJob, isAdminLoggedIn } = useJobContext();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const isSaved = (profile?.savedJobs || []).includes(job.id);
 
-  const userEmail = authUser?.email ? authUser.email.trim().toLowerCase() : '';
-  const isUserAdmin = !!userEmail && ADMIN_EMAILS.some((e) => e.trim().toLowerCase() === userEmail);
+  const isUserAdmin = isAdminLoggedIn;
 
   const shareableUrl = `${window.location.origin}${window.location.pathname}#/job/${job.id}`;
   const shareText = `${job.title} - ${job.company || 'চাকরির বিজ্ঞপ্তি'}`;

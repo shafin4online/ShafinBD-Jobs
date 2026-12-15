@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  setDoc,
   updateDoc,
   getDoc,
   getDocs,
@@ -9,15 +8,14 @@ import {
   orderBy,
   limit,
   writeBatch,
-  increment,
   Timestamp,
+  serverTimestamp,
 } from 'firebase/firestore';
-import { db } from '../../../lib/firebase';
+import { auth, db } from '../../../lib/firebase';
 import {
   QuizAttempt,
   QuizConfigOptions,
   QuizQuestionSnapshot,
-  QuizAnswerRecord,
   QuestionBankQuestion,
   CorrectAnswer,
   QuestionDifficulty,
@@ -42,8 +40,9 @@ export const toQuestionSnapshot = (
       C: q.options?.C || '',
       D: q.options?.D || '',
     },
-    correctAnswer: q.correctAnswer,
-    explanation: q.explanation || '',
+    // Keys are resolved by the server only after submission.
+    correctAnswer: '' as CorrectAnswer,
+    explanation: '',
     subjectId: q.subjectId,
     subjectName: subjectName || '',
     topicId: q.topicId,
@@ -112,7 +111,7 @@ export const startQuizAttempt = async (
 
   // Write parent doc and subcollection docs in batch
   const batch = writeBatch(db);
-  batch.set(newDoc, attemptData);
+  batch.set(newDoc, { ...attemptData, startedAt: serverTimestamp() });
 
   const questionsSubcollection = collection(
     db,
@@ -136,6 +135,8 @@ export const startQuizAttempt = async (
 
   await batch.commit();
 
+  const storedAttempt = await getDoc(newDoc);
+
   // Return sanitized snapshots for in-progress quiz so browser memory has no answer leaks
   const inProgressSnapshots: QuizQuestionSnapshot[] = questionSnapshots.map((s) => ({
     ...s,
@@ -145,6 +146,7 @@ export const startQuizAttempt = async (
 
   return {
     ...attemptData,
+    startedAt: (storedAttempt.data()?.startedAt as Timestamp | undefined) || now,
     questionsSnapshot: inProgressSnapshots,
   };
 };
@@ -195,17 +197,14 @@ export const markForReview = async (
  * Submit Quiz Attempt with Server-Authoritative Evaluation & Idempotency
  * 1. Calls server endpoint /api/quiz/submit with user inputs (attemptId, answers, durationSeconds)
  * 2. Server evaluates score, negative marking, deadline/timer, and idempotent state transitions
- * 3. Fallback to client-side transactional evaluation if server route is unavailable
+ * The browser never calculates or stores authoritative scores; server failure is surfaced to the user.
  */
 export const submitQuizAttemptWithAnswers = async (params: {
   userId: string;
   attemptId: string;
-  questions?: (QuestionBankQuestion | QuizQuestionSnapshot)[];
   userAnswers: Record<string, { selectedAnswer: CorrectAnswer | null; timeSpentSeconds?: number }>;
   markedQuestionIds: string[];
   timeTakenSeconds: number;
-  negativeMarkingPerWrong?: number;
-  status?: 'completed' | 'timed-out';
 }): Promise<{
   attempt: QuizAttempt;
   correctAnswers: number;
@@ -217,19 +216,24 @@ export const submitQuizAttemptWithAnswers = async (params: {
   const {
     userId,
     attemptId,
-    questions = [],
     userAnswers,
     markedQuestionIds,
     timeTakenSeconds,
-    negativeMarkingPerWrong = 0,
-    status = 'completed',
   } = params;
 
-  // 1. Try Server-Authoritative Evaluation via /api/quiz/submit
+  // Server-Authoritative Evaluation via /api/quiz/submit
   try {
+    const currentUser = auth.currentUser;
+    if (!currentUser || currentUser.uid !== userId) {
+      throw new Error('The signed-in account does not match this quiz attempt.');
+    }
+    const token = await currentUser.getIdToken();
     const response = await fetch('/api/quiz/submit', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({
         userId,
         attemptId,
@@ -239,330 +243,30 @@ export const submitQuizAttemptWithAnswers = async (params: {
       }),
     });
 
-    if (response.ok) {
-      const data = await response.json();
-      if (data.success && data.attempt) {
-        // Fetch question snapshots to ensure full client review UX
-        const fullSnapshots =
-          data.questions && data.questions.length > 0
-            ? data.questions
-            : await getQuizAttemptQuestions(userId, attemptId);
-        return {
-          attempt: {
-            ...data.attempt,
-            questionsSnapshot: fullSnapshots.length > 0 ? fullSnapshots : (data.attempt.questionsSnapshot || []),
-          },
-          correctAnswers: data.correctAnswers,
-          wrongAnswers: data.wrongAnswers,
-          skippedAnswers: data.skippedAnswers,
-          score: data.score,
-          percentage: data.percentage,
-        };
-      }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success || !data.attempt) {
+      throw new Error(data.error || `Quiz submission failed (${response.status}).`);
     }
-  } catch (serverErr) {
-    console.warn('Server quiz evaluation endpoint unreachable, executing transactional fallback:', serverErr);
-  }
-
-  // 2. Client-Side Idempotent Fallback (Guaranteed consistency if server route unavailable)
-  const attemptDoc = doc(db, 'users', userId, 'quizAttempts', attemptId);
-  const attemptSnap = await getDoc(attemptDoc);
-
-  if (!attemptSnap.exists()) {
-    throw new Error('Quiz attempt document not found');
-  }
-
-  const existingAttempt = attemptSnap.data() as QuizAttempt;
-
-  // Idempotency: If already completed, return existing evaluated result
-  if (existingAttempt.status === 'completed' || existingAttempt.status === 'timed-out') {
-    console.log('[IDEMPOTENT] Quiz attempt already completed. Returning existing results.');
-    const fullSnapshots = await getQuizAttemptQuestions(userId, attemptId);
+    const fullSnapshots =
+      data.questions && data.questions.length > 0
+        ? data.questions
+        : await getQuizAttemptQuestions(userId, attemptId);
     return {
       attempt: {
-        id: attemptSnap.id,
-        ...existingAttempt,
-        questionsSnapshot: fullSnapshots.length > 0 ? fullSnapshots : (existingAttempt.questionsSnapshot || []),
+        ...data.attempt,
+        questionsSnapshot: fullSnapshots.length > 0 ? fullSnapshots : (data.attempt.questionsSnapshot || []),
       },
-      correctAnswers: existingAttempt.correctAnswers || 0,
-      wrongAnswers: existingAttempt.wrongAnswers || 0,
-      skippedAnswers: existingAttempt.skippedAnswers || 0,
-      score: existingAttempt.score || 0,
-      percentage: existingAttempt.percentage || 0,
+      correctAnswers: data.correctAnswers,
+      wrongAnswers: data.wrongAnswers,
+      skippedAnswers: data.skippedAnswers,
+      score: data.score,
+      percentage: data.percentage,
     };
+  } catch (serverErr) {
+    const message = serverErr instanceof Error ? serverErr.message : 'Unknown server error.';
+    throw new Error(`Server-side quiz evaluation is unavailable. Your attempt was not scored. ${message}`);
   }
 
-  // Read snapshots from subcollection
-  let questionSnapshots = await getQuizAttemptQuestions(userId, attemptId);
-  if (questionSnapshots.length === 0 && questions.length > 0) {
-    questionSnapshots = questions.map((q, idx) =>
-      'order' in q ? (q as QuizQuestionSnapshot) : toQuestionSnapshot(q as QuestionBankQuestion, idx)
-    );
-  }
-
-  const now = Timestamp.now();
-  let correctCount = 0;
-  let wrongCount = 0;
-  let skippedCount = 0;
-
-  const finalAnswers: Record<string, QuizAnswerRecord> = {};
-  const subjectDeltaMap: Record<string, { viewed: number; answered: number; correct: number }> = {};
-
-  // Answer-level Idempotency: Read previous progress to calculate exact net transition deltas
-  for (const q of questionSnapshots) {
-    const userAnswer = userAnswers[q.id];
-    const selectedAnswer = userAnswer?.selectedAnswer || null;
-    const timeSpent = userAnswer?.timeSpentSeconds || 0;
-
-    let isCorrect = false;
-    if (selectedAnswer) {
-      isCorrect = selectedAnswer === q.correctAnswer;
-      if (isCorrect) {
-        correctCount += 1;
-      } else {
-        wrongCount += 1;
-      }
-    } else {
-      skippedCount += 1;
-    }
-
-    finalAnswers[q.id] = {
-      selectedAnswer,
-      isCorrect,
-      timeSpentSeconds: timeSpent,
-    };
-
-    // Inspect previous progress state
-    const qProgressDoc = doc(db, 'users', userId, 'questionProgress', q.id);
-    const prevSnap = await getDoc(qProgressDoc);
-    const prevData = prevSnap.exists() ? prevSnap.data() : null;
-
-    const wasViewed = prevData?.viewed === true;
-    const wasAnswered = prevData?.answered === true;
-    const wasCorrect = prevData?.isCorrect === true;
-
-    const nowAnswered = selectedAnswer !== null;
-    const nowCorrect = isCorrect;
-
-    const viewedDelta = wasViewed ? 0 : 1;
-    let answeredDelta = 0;
-    let correctDelta = 0;
-
-    if (!wasAnswered && nowAnswered) {
-      answeredDelta = 1;
-    }
-
-    if (!wasCorrect && nowCorrect) {
-      correctDelta = 1;
-    } else if (wasCorrect && !nowCorrect && wasAnswered) {
-      correctDelta = -1;
-    }
-
-    if (q.subjectId) {
-      if (!subjectDeltaMap[q.subjectId]) {
-        subjectDeltaMap[q.subjectId] = { viewed: 0, answered: 0, correct: 0 };
-      }
-      subjectDeltaMap[q.subjectId].viewed += viewedDelta;
-      subjectDeltaMap[q.subjectId].answered += answeredDelta;
-      subjectDeltaMap[q.subjectId].correct += correctDelta;
-    }
-  }
-
-  const answeredCount = correctCount + wrongCount;
-  const rawScore = correctCount - (wrongCount * negativeMarkingPerWrong);
-  const score = Math.max(0, parseFloat(rawScore.toFixed(2)));
-  const percentage = questionSnapshots.length > 0 ? Math.round((correctCount / questionSnapshots.length) * 100) : 0;
-
-  // Prepare Firestore Batch
-  const batch = writeBatch(db);
-
-  batch.update(attemptDoc, {
-    answers: finalAnswers,
-    markedQuestionIds,
-    answeredCount,
-    correctAnswers: correctCount,
-    wrongAnswers: wrongCount,
-    skippedAnswers: skippedCount,
-    score,
-    percentage,
-    timeTakenSeconds,
-    status,
-    completedAt: now,
-  });
-
-  // Synchronize individual Question Progress
-  for (const q of questionSnapshots) {
-    const qProgressDoc = doc(db, 'users', userId, 'questionProgress', q.id);
-    const ans = finalAnswers[q.id];
-
-    batch.set(
-      qProgressDoc,
-      {
-        questionId: q.id,
-        subjectId: q.subjectId,
-        topicId: q.topicId,
-        subtopicId: q.subtopicId || null,
-        viewed: true,
-        answered: ans.selectedAnswer !== null,
-        selectedAnswer: ans.selectedAnswer || null,
-        isCorrect: ans.isCorrect,
-        answeredAt: ans.selectedAnswer ? now : null,
-        lastViewedAt: now,
-      },
-      { merge: true }
-    );
-  }
-
-  // Increment Subject Stats by exact net delta only
-  for (const [subjectId, deltas] of Object.entries(subjectDeltaMap)) {
-    if (deltas.viewed > 0 || deltas.answered > 0 || deltas.correct !== 0) {
-      const statsDoc = doc(db, 'users', userId, 'progressStats', subjectId);
-      batch.set(
-        statsDoc,
-        {
-          subjectId,
-          viewedCount: increment(deltas.viewed),
-          answeredCount: increment(deltas.answered),
-          correctCount: increment(deltas.correct),
-          updatedAt: now,
-        },
-        { merge: true }
-      );
-    }
-  }
-
-  // Phase 4.3 Analytics Aggregates (O(1) dashboard reads)
-  const analyticsOverviewDoc = doc(db, 'users', userId, 'analytics', 'overview');
-  batch.set(
-    analyticsOverviewDoc,
-    {
-      userId,
-      totalQuizzes: increment(1),
-      totalQuestionsAttempted: increment(answeredCount),
-      totalCorrect: increment(correctCount),
-      totalWrong: increment(wrongCount),
-      totalSkipped: increment(skippedCount),
-      totalScore: increment(score),
-      totalDurationSeconds: increment(timeTakenSeconds),
-      lastQuizAt: now,
-      lastScore: score,
-      lastPercentage: percentage,
-      updatedAt: now,
-    },
-    { merge: true }
-  );
-
-  const subjectAttemptMap: Record<string, { subjectId: string; subjectName: string; attempted: number; correct: number; wrong: number }> = {};
-  const topicAttemptMap: Record<string, { topicId: string; topicName: string; subjectId: string; subjectName: string; attempted: number; correct: number; wrong: number }> = {};
-
-  for (const q of questionSnapshots) {
-    const ans = finalAnswers[q.id];
-    if (ans && ans.selectedAnswer) {
-      if (q.subjectId) {
-        if (!subjectAttemptMap[q.subjectId]) {
-          subjectAttemptMap[q.subjectId] = {
-            subjectId: q.subjectId,
-            subjectName: q.subjectName || '',
-            attempted: 0,
-            correct: 0,
-            wrong: 0,
-          };
-        }
-        subjectAttemptMap[q.subjectId].attempted += 1;
-        if (ans.isCorrect) subjectAttemptMap[q.subjectId].correct += 1;
-        else subjectAttemptMap[q.subjectId].wrong += 1;
-      }
-
-      if (q.topicId) {
-        if (!topicAttemptMap[q.topicId]) {
-          topicAttemptMap[q.topicId] = {
-            topicId: q.topicId,
-            topicName: q.topicName || '',
-            subjectId: q.subjectId || '',
-            subjectName: q.subjectName || '',
-            attempted: 0,
-            correct: 0,
-            wrong: 0,
-          };
-        }
-        topicAttemptMap[q.topicId].attempted += 1;
-        if (ans.isCorrect) topicAttemptMap[q.topicId].correct += 1;
-        else topicAttemptMap[q.topicId].wrong += 1;
-      }
-    }
-  }
-
-  for (const [sId, sData] of Object.entries(subjectAttemptMap)) {
-    const sDoc = doc(db, 'users', userId, 'analytics_subjects', sId);
-    batch.set(
-      sDoc,
-      {
-        subjectId: sId,
-        subjectName: sData.subjectName,
-        quizzesCount: increment(existingAttempt.subjectId === sId ? 1 : 0),
-        totalAttempted: increment(sData.attempted),
-        totalCorrect: increment(sData.correct),
-        totalWrong: increment(sData.wrong),
-        lastAttemptAt: now,
-        updatedAt: now,
-      },
-      { merge: true }
-    );
-  }
-
-  for (const [tId, tData] of Object.entries(topicAttemptMap)) {
-    const tDoc = doc(db, 'users', userId, 'analytics_topics', tId);
-    batch.set(
-      tDoc,
-      {
-        topicId: tId,
-        topicName: tData.topicName,
-        subjectId: tData.subjectId,
-        subjectName: tData.subjectName,
-        totalAttempted: increment(tData.attempted),
-        totalCorrect: increment(tData.correct),
-        totalWrong: increment(tData.wrong),
-        lastAttemptAt: now,
-        updatedAt: now,
-      },
-      { merge: true }
-    );
-  }
-
-  const todayStr = new Date().toISOString().split('T')[0];
-  const dailyDoc = doc(db, 'users', userId, 'analytics_daily', todayStr);
-  batch.set(
-    dailyDoc,
-    {
-      date: todayStr,
-      quizzesCount: increment(1),
-      questionsAttempted: increment(answeredCount),
-      correctCount: increment(correctCount),
-      wrongCount: increment(wrongCount),
-      totalScore: increment(score),
-      timeSpentSeconds: increment(timeTakenSeconds),
-      updatedAt: now,
-    },
-    { merge: true }
-  );
-
-  await batch.commit();
-
-  const updatedSnap = await getDoc(attemptDoc);
-  const fullAttempt = {
-    id: attemptId,
-    ...(updatedSnap.exists() ? updatedSnap.data() : existingAttempt),
-    questionsSnapshot: questionSnapshots,
-  } as QuizAttempt;
-
-  return {
-    attempt: fullAttempt,
-    correctAnswers: correctCount,
-    wrongAnswers: wrongCount,
-    skippedAnswers: skippedCount,
-    score,
-    percentage,
-  };
 };
 
 /**
@@ -639,11 +343,10 @@ export const abandonQuizAttempt = async (
 ): Promise<void> => {
   try {
     const attemptDoc = doc(db, 'users', userId, 'quizAttempts', attemptId);
-    const now = Timestamp.now();
     await updateDoc(attemptDoc, {
       status: 'abandoned',
       timeTakenSeconds,
-      completedAt: now,
+      completedAt: serverTimestamp(),
     });
   } catch (error) {
     console.error('Error abandoning quiz attempt:', error);

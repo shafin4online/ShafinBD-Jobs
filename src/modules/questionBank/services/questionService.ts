@@ -1,19 +1,12 @@
 import {
   collection,
-  doc,
-  getDoc,
   getDocs,
   query,
   where,
-  orderBy,
   limit,
-  startAfter,
-  runTransaction,
-  increment,
   Timestamp,
-  DocumentSnapshot,
 } from 'firebase/firestore';
-import { db } from '../../../lib/firebase';
+import { auth, db } from '../../../lib/firebase';
 import {
   QuestionBankTopic,
   QuestionBankSubtopic,
@@ -22,9 +15,7 @@ import {
   UpdateQuestionInput,
   QuestionDifficulty,
 } from '../../../types/questionBank';
-import { SEED_QUESTIONS } from '../data/seedData';
-
-const questionsRef = collection(db, 'questions');
+import { getUserFavoriteQuestions } from './favoriteService';
 
 export interface QuestionQueryParams {
   subjectId?: string;
@@ -32,14 +23,59 @@ export interface QuestionQueryParams {
   subtopicId?: string | null;
   difficulty?: QuestionDifficulty;
   limitCount?: number;
-  lastVisible?: DocumentSnapshot;
+  lastVisible?: string;
   onlyActive?: boolean;
+  includeLocalFallback?: boolean;
+  includeAnswers?: boolean;
 }
 
 export interface PaginatedQuestionsResult {
   questions: QuestionBankQuestion[];
-  lastVisible?: DocumentSnapshot;
+  lastVisible?: string;
   hasMore: boolean;
+}
+
+function hydrateQuestion(raw: any): QuestionBankQuestion {
+  const toTimestamp = (value: any) => {
+    if (value instanceof Timestamp) return value;
+    const seconds = Number(value?.seconds ?? value?._seconds);
+    const nanoseconds = Number(value?.nanoseconds ?? value?._nanoseconds ?? 0);
+    return Number.isFinite(seconds) ? new Timestamp(seconds, Number.isFinite(nanoseconds) ? nanoseconds : 0) : Timestamp.now();
+  };
+  return {
+    ...raw,
+    createdAt: toTimestamp(raw.createdAt),
+    updatedAt: toTimestamp(raw.updatedAt),
+  } as QuestionBankQuestion;
+}
+
+async function questionApiRequest(url: string, includeAnswers = false, body?: Record<string, unknown>) {
+  const headers: Record<string, string> = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  if (includeAnswers || body) {
+    const currentUser = auth.currentUser;
+    if (!currentUser) throw new Error('Admin sign-in is required to view answer keys.');
+    headers.Authorization = `Bearer ${await currentUser.getIdToken()}`;
+  }
+  const response = await fetch(url, {
+    method: body ? 'POST' : 'GET',
+    headers,
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.success === false) throw new Error(data.error || `Question API request failed (${response.status}).`);
+  return data;
+}
+
+async function fetchQuestionsByIds(ids: string[], includeAnswers = false): Promise<QuestionBankQuestion[]> {
+  const output: QuestionBankQuestion[] = [];
+  for (let index = 0; index < ids.length; index += 100) {
+    const chunk = ids.slice(index, index + 100);
+    const params = new URLSearchParams({ ids: chunk.join(',') });
+    const data = await questionApiRequest(`/api/question-bank/questions?${params}`, includeAnswers);
+    output.push(...(data.questions || []).map(hydrateQuestion));
+  }
+  return output;
 }
 
 export const getLocalCustomQuestions = (): QuestionBankQuestion[] => {
@@ -72,122 +108,40 @@ export const getQuestions = async (
       limitCount = 30,
       lastVisible,
       onlyActive = true,
+      includeAnswers = false,
     } = params;
+    const queryParams = new URLSearchParams();
+    if (subjectId) queryParams.set('subjectId', subjectId);
+    if (topicId) queryParams.set('topicId', topicId);
+    if (subtopicId !== undefined) queryParams.set('subtopicId', subtopicId ?? 'null');
+    if (difficulty) queryParams.set('difficulty', difficulty);
+    queryParams.set('limitCount', String(limitCount));
+    queryParams.set('onlyActive', String(onlyActive));
+    if (lastVisible) queryParams.set('lastVisible', lastVisible);
+    if (includeAnswers) queryParams.set('includeAnswers', 'true');
 
-    let q = query(questionsRef);
-
-    if (onlyActive) {
-      q = query(q, where('isActive', '==', true));
-    }
-    if (subjectId) {
-      q = query(q, where('subjectId', '==', subjectId));
-    }
-    if (topicId) {
-      q = query(q, where('topicId', '==', topicId));
-    }
-    if (subtopicId !== undefined) {
-      q = query(q, where('subtopicId', '==', subtopicId));
-    }
-    if (difficulty) {
-      q = query(q, where('difficulty', '==', difficulty));
-    }
-
-    q = query(q, orderBy('createdAt', 'desc'), limit(limitCount + 1));
-
-    if (lastVisible) {
-      q = query(q, startAfter(lastVisible));
-    }
-
-    const snapshot = await getDocs(q);
-    if (!snapshot.empty) {
-      const hasMore = snapshot.docs.length > limitCount;
-      const docs = hasMore ? snapshot.docs.slice(0, limitCount) : snapshot.docs;
-
-      const questions = docs.map((docSnap) => ({
-        id: docSnap.id,
-        ...docSnap.data(),
-      })) as QuestionBankQuestion[];
-
-      const newLastVisible = docs.length > 0 ? docs[docs.length - 1] : undefined;
-
-      // Merge local custom questions
-      const localCustom = getLocalCustomQuestions();
-      const existingIds = new Set(questions.map((item) => item.id));
-      for (const lq of localCustom) {
-        if (!existingIds.has(lq.id)) {
-          if (!subjectId || lq.subjectId === subjectId) {
-            if (!topicId || lq.topicId === topicId) {
-              if (onlyActive ? lq.isActive : true) {
-                questions.unshift(lq);
-                existingIds.add(lq.id);
-              }
-            }
-          }
-        }
-      }
-
-      return {
-        questions,
-        lastVisible: newLastVisible,
-        hasMore,
-      };
-    }
-
-    let fallback = [...getLocalCustomQuestions(), ...(SEED_QUESTIONS as QuestionBankQuestion[])];
-    if (onlyActive) {
-      fallback = fallback.filter((item) => item.isActive !== false);
-    }
-    if (subjectId) {
-      fallback = fallback.filter((item) => item.subjectId === subjectId);
-    }
-    if (topicId) {
-      fallback = fallback.filter((item) => item.topicId === topicId);
-    }
-    if (difficulty) {
-      fallback = fallback.filter((item) => item.difficulty === difficulty);
-    }
+    const data = await questionApiRequest(`/api/question-bank/questions?${queryParams}`, includeAnswers);
     return {
-      questions: fallback.slice(0, limitCount),
-      hasMore: fallback.length > limitCount,
+      questions: (data.questions || []).map(hydrateQuestion),
+      lastVisible: data.lastVisible || undefined,
+      hasMore: Boolean(data.hasMore),
     };
-  } catch (_error: any) {
-    let fallback = [...getLocalCustomQuestions(), ...(SEED_QUESTIONS as QuestionBankQuestion[])];
-    if (params.onlyActive) {
-      fallback = fallback.filter((item) => item.isActive !== false);
-    }
-    if (params.subjectId) {
-      fallback = fallback.filter((item) => item.subjectId === params.subjectId);
-    }
-    if (params.topicId) {
-      fallback = fallback.filter((item) => item.topicId === params.topicId);
-    }
-    if (params.difficulty) {
-      fallback = fallback.filter((item) => item.difficulty === params.difficulty);
-    }
-    return { questions: fallback.slice(0, params.limitCount || 30), hasMore: false };
+  } catch (error) {
+    console.error('Question API read failed:', error);
+    return { questions: [], hasMore: false };
   }
 };
 
 /**
  * Get a single question by ID
  */
-export const getQuestion = async (questionId: string): Promise<QuestionBankQuestion | null> => {
+export const getQuestion = async (questionId: string, includeAnswers = false): Promise<QuestionBankQuestion | null> => {
   try {
-    const docSnap = await getDoc(doc(db, 'questions', questionId));
-    if (docSnap.exists()) {
-      return { id: docSnap.id, ...docSnap.data() } as QuestionBankQuestion;
-    }
-    const local = getLocalCustomQuestions().find((q) => q.id === questionId);
-    if (local) return local;
-
-    const fallback = SEED_QUESTIONS.find((q) => q.id === questionId);
-    return (fallback as QuestionBankQuestion) || null;
-  } catch (_error: any) {
-    const local = getLocalCustomQuestions().find((q) => q.id === questionId);
-    if (local) return local;
-
-    const fallback = SEED_QUESTIONS.find((q) => q.id === questionId);
-    return (fallback as QuestionBankQuestion) || null;
+    const questions = await fetchQuestionsByIds([questionId], includeAnswers);
+    return questions[0] || null;
+  } catch (error) {
+    console.error('Question API lookup failed:', error);
+    return null;
   }
 };
 
@@ -195,127 +149,9 @@ export const getQuestion = async (questionId: string): Promise<QuestionBankQuest
  * Create a new question with TRANSACTION-SAFE hierarchy validation & atomic counters
  */
 export const createQuestion = async (input: CreateQuestionInput): Promise<string> => {
-  const generatedId = `q-custom-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-  const now = Timestamp.now();
-  const isActive = input.isActive ?? true;
-
-  const fallbackData: QuestionBankQuestion = {
-    id: generatedId,
-    subjectId: input.subjectId,
-    topicId: input.topicId,
-    subtopicId: input.subtopicId ?? null,
-    question: input.question.trim(),
-    options: {
-      A: input.options.A.trim(),
-      B: input.options.B.trim(),
-      C: input.options.C.trim(),
-      D: input.options.D.trim(),
-    },
-    correctAnswer: input.correctAnswer,
-    explanation: input.explanation?.trim() || '',
-    difficulty: input.difficulty || 'medium',
-    source: input.source?.trim() || '',
-    examName: input.examName?.trim() || '',
-    examYear: input.examYear,
-    tags: input.tags || [],
-    randomKey: Math.random(),
-    isActive,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  try {
-    const firestoreId = await runTransaction(db, async (transaction) => {
-      // 1. Transaction-safe read: Subject
-      const subjectRef = doc(db, 'subjects', input.subjectId);
-      const subjectSnap = await transaction.get(subjectRef);
-
-      // 2. Transaction-safe read: Topic
-      const topicRef = doc(db, 'topics', input.topicId);
-      const topicSnap = await transaction.get(topicRef);
-
-      // 3. Transaction-safe read: Subtopic (if applicable)
-      let subtopicRef: any = null;
-      if (input.subtopicId) {
-        subtopicRef = doc(db, 'subtopics', input.subtopicId);
-      }
-
-      const newQuestionRef = doc(questionsRef);
-
-      const questionData: Omit<QuestionBankQuestion, 'id'> = {
-        subjectId: input.subjectId,
-        topicId: input.topicId,
-        subtopicId: input.subtopicId ?? null,
-        question: input.question.trim(),
-        options: {
-          A: input.options.A.trim(),
-          B: input.options.B.trim(),
-          C: input.options.C.trim(),
-          D: input.options.D.trim(),
-        },
-        correctAnswer: input.correctAnswer,
-        explanation: input.explanation?.trim() || '',
-        difficulty: input.difficulty || 'medium',
-        source: input.source?.trim() || '',
-        examName: input.examName?.trim() || '',
-        examYear: input.examYear,
-        tags: input.tags || [],
-        randomKey: Math.random(),
-        isActive,
-        createdAt: now,
-        updatedAt: now,
-      };
-
-      transaction.set(newQuestionRef, questionData);
-
-      // If active, increment active question counter caches atomically
-      if (isActive) {
-        if (subjectSnap.exists()) {
-          transaction.update(subjectRef, {
-            questionCount: increment(1),
-            updatedAt: now,
-          });
-        }
-        if (topicSnap.exists()) {
-          transaction.update(topicRef, {
-            questionCount: increment(1),
-            updatedAt: now,
-          });
-        }
-        if (subtopicRef) {
-          transaction.update(subtopicRef, {
-            questionCount: increment(1),
-            updatedAt: now,
-          });
-        }
-      }
-
-      return newQuestionRef.id;
-    });
-
-    // Also cache locally
-    try {
-      const raw = localStorage.getItem('custom_questions');
-      const list = raw ? JSON.parse(raw) : [];
-      list.unshift({ ...fallbackData, id: firestoreId });
-      localStorage.setItem('custom_questions', JSON.stringify(list));
-    } catch {
-      // ignore
-    }
-
-    return firestoreId;
-  } catch (err: any) {
-    console.warn('createQuestion Firestore transaction notice (stored in local database):', err?.message || err);
-    try {
-      const raw = localStorage.getItem('custom_questions');
-      const list = raw ? JSON.parse(raw) : [];
-      list.unshift(fallbackData);
-      localStorage.setItem('custom_questions', JSON.stringify(list));
-    } catch {
-      // ignore
-    }
-    return generatedId;
-  }
+  const data = await questionApiRequest('/api/question-bank/questions', false, { action: 'create', question: input });
+  if (!data.question?.id) throw new Error('Question was saved without an identifier.');
+  return data.question.id;
 };
 
 /**
@@ -325,72 +161,11 @@ export const updateQuestion = async (
   questionId: string,
   input: UpdateQuestionInput
 ): Promise<void> => {
-  // Update local storage
-  try {
-    const raw = localStorage.getItem('custom_questions');
-    if (raw) {
-      const list: any[] = JSON.parse(raw);
-      const idx = list.findIndex((q) => q.id === questionId);
-      if (idx !== -1) {
-        list[idx] = {
-          ...list[idx],
-          ...input,
-          updatedAt: { seconds: Math.floor(Date.now() / 1000) },
-        };
-        localStorage.setItem('custom_questions', JSON.stringify(list));
-      }
-    }
-  } catch {
-    // ignore
-  }
-
-  try {
-    await runTransaction(db, async (transaction) => {
-      const questionDoc = doc(db, 'questions', questionId);
-      const questionSnap = await transaction.get(questionDoc);
-      if (!questionSnap.exists()) return;
-
-      const existingData = questionSnap.data() as QuestionBankQuestion;
-      const now = Timestamp.now();
-      const updatePayload: Record<string, unknown> = {
-        updatedAt: now,
-      };
-
-      if (input.question !== undefined) updatePayload.question = input.question.trim();
-      if (input.options !== undefined) updatePayload.options = input.options;
-      if (input.correctAnswer !== undefined) updatePayload.correctAnswer = input.correctAnswer;
-      if (input.explanation !== undefined) updatePayload.explanation = input.explanation.trim();
-      if (input.difficulty !== undefined) updatePayload.difficulty = input.difficulty;
-      if (input.source !== undefined) updatePayload.source = input.source.trim();
-      if (input.examName !== undefined) updatePayload.examName = input.examName.trim();
-      if (input.examYear !== undefined) updatePayload.examYear = input.examYear;
-      if (input.tags !== undefined) updatePayload.tags = input.tags;
-
-      if (input.isActive !== undefined && input.isActive !== existingData.isActive) {
-        updatePayload.isActive = input.isActive;
-        const counterDelta = input.isActive ? 1 : -1;
-
-        transaction.update(doc(db, 'subjects', existingData.subjectId), {
-          questionCount: increment(counterDelta),
-          updatedAt: now,
-        });
-        transaction.update(doc(db, 'topics', existingData.topicId), {
-          questionCount: increment(counterDelta),
-          updatedAt: now,
-        });
-        if (existingData.subtopicId) {
-          transaction.update(doc(db, 'subtopics', existingData.subtopicId), {
-            questionCount: increment(counterDelta),
-            updatedAt: now,
-          });
-        }
-      }
-
-      transaction.update(questionDoc, updatePayload);
-    });
-  } catch (err: any) {
-    console.warn('updateQuestion Firestore notice:', err?.message || err);
-  }
+  await questionApiRequest('/api/question-bank/questions', false, {
+    action: 'update',
+    questionId,
+    changes: input,
+  });
 };
 
 /**
@@ -400,73 +175,11 @@ export const deleteQuestion = async (
   questionId: string,
   softDelete = true
 ): Promise<void> => {
-  // Update local storage
-  try {
-    const raw = localStorage.getItem('custom_questions');
-    if (raw) {
-      let list: any[] = JSON.parse(raw);
-      if (softDelete) {
-        list = list.map((q) => (q.id === questionId ? { ...q, isActive: false } : q));
-      } else {
-        list = list.filter((q) => q.id !== questionId);
-      }
-      localStorage.setItem('custom_questions', JSON.stringify(list));
-    }
-  } catch {
-    // ignore
-  }
-
-  try {
-    await runTransaction(db, async (transaction) => {
-      const questionDoc = doc(db, 'questions', questionId);
-      const questionSnap = await transaction.get(questionDoc);
-      if (!questionSnap.exists()) return;
-
-      const question = questionSnap.data() as QuestionBankQuestion;
-      const now = Timestamp.now();
-      const wasActive = question.isActive;
-
-      if (softDelete) {
-        if (wasActive) {
-          transaction.update(questionDoc, { isActive: false, updatedAt: now });
-          transaction.update(doc(db, 'subjects', question.subjectId), {
-            questionCount: increment(-1),
-            updatedAt: now,
-          });
-          transaction.update(doc(db, 'topics', question.topicId), {
-            questionCount: increment(-1),
-            updatedAt: now,
-          });
-          if (question.subtopicId) {
-            transaction.update(doc(db, 'subtopics', question.subtopicId), {
-              questionCount: increment(-1),
-              updatedAt: now,
-            });
-          }
-        }
-      } else {
-        transaction.delete(questionDoc);
-        if (wasActive) {
-          transaction.update(doc(db, 'subjects', question.subjectId), {
-            questionCount: increment(-1),
-            updatedAt: now,
-          });
-          transaction.update(doc(db, 'topics', question.topicId), {
-            questionCount: increment(-1),
-            updatedAt: now,
-          });
-          if (question.subtopicId) {
-            transaction.update(doc(db, 'subtopics', question.subtopicId), {
-              questionCount: increment(-1),
-              updatedAt: now,
-            });
-          }
-        }
-      }
-    });
-  } catch (err: any) {
-    console.warn('deleteQuestion Firestore notice:', err?.message || err);
-  }
+  await questionApiRequest('/api/question-bank/questions', false, {
+    action: 'delete',
+    questionId,
+    softDelete,
+  });
 };
 
 /**
@@ -478,71 +191,64 @@ export const getRandomQuestions = async (params: {
   subtopicId?: string | null;
   difficulty?: QuestionDifficulty;
   count: number;
+  allowLocalFallback?: boolean;
 }): Promise<QuestionBankQuestion[]> => {
   const { count = 10, subjectId, topicId, subtopicId, difficulty } = params;
-  const randomSeed = Math.random();
+  const queryParams = new URLSearchParams({
+    random: 'true',
+    randomSeed: String(Math.random()),
+    limitCount: String(Math.min(Math.max(count, 1), 100)),
+    onlyActive: 'true',
+  });
+  if (subjectId) queryParams.set('subjectId', subjectId);
+  if (topicId) queryParams.set('topicId', topicId);
+  if (subtopicId !== undefined) queryParams.set('subtopicId', subtopicId ?? 'null');
+  if (difficulty) queryParams.set('difficulty', difficulty);
+  try {
+    const data = await questionApiRequest(`/api/question-bank/questions?${queryParams}`);
+    return (data.questions || []).map(hydrateQuestion);
+  } catch (error) {
+    console.error('Random question API request failed:', error);
+    return [];
+  }
+};
+
+/**
+ * Build a personal practice pool from saved favorites or recorded question progress.
+ * The unanswered pool is specifically questions the user has viewed but not answered;
+ * unseen questions cannot be enumerated from the per-user progress collection.
+ */
+export const getPersonalQuestionPool = async (
+  userId: string,
+  mode: 'favorites' | 'wrong' | 'unanswered',
+  count: number,
+  difficulty?: QuestionDifficulty
+): Promise<QuestionBankQuestion[]> => {
+  if (!userId) return [];
 
   try {
-    let baseQuery = query(questionsRef, where('isActive', '==', true));
-
-    if (subjectId) baseQuery = query(baseQuery, where('subjectId', '==', subjectId));
-    if (topicId) baseQuery = query(baseQuery, where('topicId', '==', topicId));
-    if (subtopicId !== undefined) baseQuery = query(baseQuery, where('subtopicId', '==', subtopicId));
-    if (difficulty) baseQuery = query(baseQuery, where('difficulty', '==', difficulty));
-
-    // 1. Fetch questions with randomKey >= randomSeed
-    const q1 = query(
-      baseQuery,
-      where('randomKey', '>=', randomSeed),
-      orderBy('randomKey', 'asc'),
-      limit(count)
-    );
-    const snap1 = await getDocs(q1);
-    let results: QuestionBankQuestion[] = snap1.docs.map(
-      (d) => ({ id: d.id, ...d.data() } as QuestionBankQuestion)
-    );
-
-    // 2. Wrap around if needed
-    if (results.length < count) {
-      const remaining = count - results.length;
-      const q2 = query(
-        baseQuery,
-        where('randomKey', '<', randomSeed),
-        orderBy('randomKey', 'asc'),
-        limit(remaining)
-      );
-      const snap2 = await getDocs(q2);
-      const wrapResults = snap2.docs.map(
-        (d) => ({ id: d.id, ...d.data() } as QuestionBankQuestion)
-      );
-      results = [...results, ...wrapResults];
+    let candidates: QuestionBankQuestion[] = [];
+    if (mode === 'favorites') {
+      candidates = await getUserFavoriteQuestions(userId, Math.min(Math.max(count * 3, count), 300));
+    } else {
+      const progressRef = collection(db, 'users', userId, 'questionProgress');
+      const progressQuery = mode === 'wrong'
+        ? query(progressRef, where('isCorrect', '==', false), limit(Math.min(Math.max(count * 8, 100), 1000)))
+        : query(progressRef, where('viewed', '==', true), limit(Math.min(Math.max(count * 8, 100), 1000)));
+      const progressSnapshot = await getDocs(progressQuery);
+      const progressRows = progressSnapshot.docs
+        .map((snapshot) => ({ id: snapshot.id, data: snapshot.data() }))
+        .filter(({ data }) => mode === 'wrong'
+          ? data.answered === true && data.isCorrect === false
+          : data.viewed === true && data.answered !== true);
+      const ids = progressRows.map(({ data, id }) => String(data.questionId || id));
+      candidates = await fetchQuestionsByIds(ids);
     }
 
-    // Fallback if needed
-    if (results.length < count) {
-      const fallback = await getQuestions({
-        subjectId,
-        topicId,
-        subtopicId,
-        difficulty,
-        limitCount: count * 2,
-        onlyActive: true,
-      });
-      const extra = fallback.questions.filter((fq) => !results.some((r) => r.id === fq.id));
-      results = [...results, ...extra].slice(0, count);
-    }
-
-    return results;
+    const filtered = difficulty ? candidates.filter((question) => question.difficulty === difficulty) : candidates;
+    return filtered.sort(() => Math.random() - 0.5).slice(0, count);
   } catch (error) {
-    console.error('Error fetching random questions, using pagination fallback:', error);
-    const fallback = await getQuestions({
-      subjectId,
-      topicId,
-      subtopicId,
-      difficulty,
-      limitCount: count * 2,
-      onlyActive: true,
-    });
-    return fallback.questions.sort(() => 0.5 - Math.random()).slice(0, count);
+    console.error(`Unable to load ${mode} question pool:`, error);
+    return [];
   }
 };

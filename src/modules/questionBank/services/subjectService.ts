@@ -17,7 +17,6 @@ import {
   CreateSubjectInput,
   UpdateSubjectInput,
 } from '../../../types/questionBank';
-import { SEED_SUBJECTS } from '../data/seedData';
 
 // Helper to generate URL-safe slugs
 export const generateSlug = (text: string): string => {
@@ -49,9 +48,9 @@ export const getSubjects = async (onlyActive = true): Promise<QuestionBankSubjec
         ...docSnap.data(),
       })) as QuestionBankSubject[];
     }
-    return SEED_SUBJECTS as QuestionBankSubject[];
+    return [];
   } catch (_error: any) {
-    return SEED_SUBJECTS as QuestionBankSubject[];
+    return [];
   }
 };
 
@@ -64,11 +63,9 @@ export const getSubject = async (subjectId: string): Promise<QuestionBankSubject
     if (docSnap.exists()) {
       return { id: docSnap.id, ...docSnap.data() } as QuestionBankSubject;
     }
-    const fallback = SEED_SUBJECTS.find((s) => s.id === subjectId);
-    return (fallback as QuestionBankSubject) || null;
+    return null;
   } catch (_error: any) {
-    const fallback = SEED_SUBJECTS.find((s) => s.id === subjectId);
-    return (fallback as QuestionBankSubject) || null;
+    return null;
   }
 };
 

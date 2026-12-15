@@ -1,6 +1,5 @@
-import { collection, getDocs, writeBatch, doc, Timestamp, limit, query } from 'firebase/firestore';
-import { db } from '../../../lib/firebase';
-import { CorrectAnswer, QuestionDifficulty } from '../../../types/questionBank';
+import type { CorrectAnswer, QuestionDifficulty } from '../../../types/questionBank';
+import { SEED_BANGLA_QUESTIONS } from './banglaQuestionsData';
 
 export interface SeedQuestionItem {
   id: string;
@@ -119,7 +118,7 @@ export const SEED_TOPICS = [
   },
 ];
 
-export const SEED_QUESTIONS: SeedQuestionItem[] = [
+const BASE_SEED_QUESTIONS: SeedQuestionItem[] = [
   {
     id: 'q-bangla-1',
     subjectId: 'subject-bangla',
@@ -362,84 +361,8 @@ export const SEED_QUESTIONS: SeedQuestionItem[] = [
   },
 ];
 
-/**
- * Seeds initial question bank data into Firestore if empty
- */
-export const seedInitialQuestionBankIfEmpty = async (): Promise<boolean> => {
-  try {
-    const subjectsSnap = await getDocs(query(collection(db, 'subjects'), limit(1)));
-    if (!subjectsSnap.empty) {
-      return false; // Already seeded
-    }
+export const SEED_QUESTIONS: SeedQuestionItem[] = [
+  ...BASE_SEED_QUESTIONS,
+  ...(SEED_BANGLA_QUESTIONS as any as SeedQuestionItem[]),
+];
 
-    const batch = writeBatch(db);
-    const now = Timestamp.now();
-
-    // 1. Seed Subjects
-    for (const sub of SEED_SUBJECTS) {
-      const qCount = SEED_QUESTIONS.filter((q) => q.subjectId === sub.id).length;
-      const tCount = SEED_TOPICS.filter((t) => t.subjectId === sub.id).length;
-
-      const subRef = doc(db, 'subjects', sub.id);
-      batch.set(subRef, {
-        name: sub.name,
-        slug: sub.slug,
-        description: sub.description,
-        icon: sub.icon,
-        sortOrder: sub.sortOrder,
-        questionCount: qCount,
-        topicCount: tCount,
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    // 2. Seed Topics
-    for (const top of SEED_TOPICS) {
-      const qCount = SEED_QUESTIONS.filter((q) => q.topicId === top.id).length;
-      const topRef = doc(db, 'topics', top.id);
-      batch.set(topRef, {
-        subjectId: top.subjectId,
-        name: top.name,
-        slug: top.slug,
-        description: top.description,
-        sortOrder: top.sortOrder,
-        questionCount: qCount,
-        subtopicCount: 0,
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    // 3. Seed Questions
-    for (const q of SEED_QUESTIONS) {
-      const qRef = doc(db, 'questions', q.id);
-      batch.set(qRef, {
-        subjectId: q.subjectId,
-        topicId: q.topicId,
-        subtopicId: q.subtopicId,
-        question: q.question,
-        options: q.options,
-        correctAnswer: q.correctAnswer,
-        explanation: q.explanation,
-        difficulty: q.difficulty,
-        source: q.source,
-        examName: q.examName,
-        examYear: q.examYear,
-        tags: q.tags,
-        randomKey: Math.random(),
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    await batch.commit();
-    return true;
-  } catch (error: any) {
-    console.warn('Initial question bank seed notice (using in-memory fallback):', error?.message || error);
-    return false;
-  }
-};

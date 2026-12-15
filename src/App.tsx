@@ -1,12 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { JobProvider, useJobContext, ADMIN_EMAILS } from './context/JobContext';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
+import { JobProvider, useJobContext } from './context/JobContext';
 import { Sidebar } from './components/Sidebar';
 import { AdminSidebar } from './components/AdminSidebar';
 import { TopHeader } from './components/TopHeader';
 import { JobBoardView } from './components/JobBoardView';
 import { JobDetailsPage } from './components/JobDetailsPage';
 import { UserProfile } from './components/UserProfile';
-import { AdminPanel } from './components/AdminPanel';
 import { StaticPages } from './components/pages/StaticPages';
 import { ExamResultsPage } from './components/pages/ExamResultsPage';
 import { AuthModal } from './components/AuthModal';
@@ -19,7 +18,8 @@ import { parseToDate } from './context/jobLifecycle';
 import { LoginRequiredCard } from './components/LoginRequiredCard';
 import { MobileFilterModal } from './components/MobileFilterModal';
 import { SavedJobsList } from './components/profile/SavedJobsList';
-import { QuestionBankMain } from './modules/questionBank';
+const AdminPanel = lazy(() => import('./components/AdminPanel').then((module) => ({ default: module.AdminPanel })));
+const QuestionBankMain = lazy(() => import('./modules/questionBank/components/QuestionBankMain').then((module) => ({ default: module.QuestionBankMain })));
 
 const MainContent: React.FC = () => {
   const { 
@@ -33,12 +33,12 @@ const MainContent: React.FC = () => {
     showActivationModal,
     setShowActivationModal,
     authUser,
+    isAdminLoggedIn,
     selectedJobForModal,
     setSelectedJobForModal
   } = useJobContext();
 
-  const userEmail = authUser?.email ? authUser.email.trim().toLowerCase() : '';
-  const isUserAdmin = !!userEmail && ADMIN_EMAILS.some((e) => e.trim().toLowerCase() === userEmail);
+  const isUserAdmin = isAdminLoggedIn;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [filterCollapsed, setFilterCollapsed] = useState(true);
@@ -65,8 +65,20 @@ const MainContent: React.FC = () => {
         setActiveTab('privacy-policy');
       }
 
-      if (newHash === '#/question-bank' || newHash === '#/questions' || pathname === '/question-bank' || pathname === '/questions') {
-        setActiveTab('question-bank');
+      if (
+        newHash === '#/question-bank' ||
+        newHash.startsWith('#/question-bank/') ||
+        newHash === '#/questions' ||
+        newHash === '#/job-solutions' ||
+        newHash === '#/previous-questions' ||
+        pathname === '/question-bank' ||
+        pathname.startsWith('/question-bank/') ||
+        pathname === '/questions' ||
+        pathname === '/job-solutions'
+      ) {
+        if (activeTab !== 'question-bank') {
+          setActiveTab('question-bank');
+        }
       }
 
       if (!newHash.startsWith('#/job/')) {
@@ -221,6 +233,7 @@ const MainContent: React.FC = () => {
         <TopHeader 
           onToggleSidebar={() => setSidebarOpen((prev) => !prev)} 
           onOpenMobileFilter={() => setIsMobileFilterOpen(true)}
+          hideMobileSubNav={activeTab === 'question-bank'}
         />
 
         <main className="flex-1 px-0 py-2 sm:p-6 max-w-7xl w-full mx-auto space-y-3 sm:space-y-6">
@@ -244,10 +257,12 @@ const MainContent: React.FC = () => {
           {/* TAB: QUESTION BANK */}
           {activeTab === 'question-bank' && (
             <div className="px-3 sm:px-0">
-              <QuestionBankMain
-                userId={authUser?.uid || null}
-                onOpenAuthModal={() => setShowAuthModal(true)}
-              />
+              <Suspense fallback={<div className="p-8 text-center text-slate-500">প্রশ্নব্যাংক লোড হচ্ছে…</div>}>
+                <QuestionBankMain
+                  userId={authUser?.uid || null}
+                  onOpenAuthModal={() => setShowAuthModal(true)}
+                />
+              </Suspense>
             </div>
           )}
 
@@ -285,7 +300,11 @@ const MainContent: React.FC = () => {
           )}
 
           {/* TAB: ADMIN PANEL */}
-          {activeTab === 'admin' && <AdminPanel />}
+          {activeTab === 'admin' && (
+            <Suspense fallback={<div className="p-8 text-center text-slate-500">অ্যাডমিন প্যানেল লোড হচ্ছে…</div>}>
+              <AdminPanel />
+            </Suspense>
+          )}
 
           {/* TAB: STATIC PAGES */}
           {['privacy-policy', 'terms', 'about', 'contact'].includes(activeTab) && (

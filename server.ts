@@ -4,14 +4,22 @@ import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import sendNotificationHandler from './api/send-notification.js';
 import quizSubmitHandler from './api/quiz-submit';
+import questionBankImportHandler from './api/question-bank/import';
+import questionBankQuestionsHandler from './api/question-bank/questions';
+import questionBankPracticeCheckHandler from './api/question-bank/practice-check';
+import questionBankSeedHandler from './api/question-bank/seed';
+import questionBankArchiveHandler from './api/question-bank/archive';
+import questionBankArchiveReviewHandler from './api/question-bank/archive-review';
+import modelTestsHandler from './api/model-tests';
 
 const app = express();
 const PORT = 3000;
 
 // Cloudinary Configuration
-const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || 'prmoymao';
-const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY || '432341747543753';
-const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET || 'wfssD6spvvVaEaaYGxccffUcO9E';
+const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || '';
+const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY || '';
+const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET || '';
+const isCloudinaryConfigured = () => Boolean(CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET);
 
 // Body parsers with large size limit for image uploads
 app.use(express.json({ limit: '12mb' }));
@@ -19,7 +27,7 @@ app.use(express.urlencoded({ extended: true, limit: '12mb' }));
 
 // Health Check API
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', cloudName: CLOUDINARY_CLOUD_NAME });
+  res.json({ status: 'ok', cloudName: CLOUDINARY_CLOUD_NAME, cloudinaryConfigured: isCloudinaryConfigured() });
 });
 
 // Push Notification API Route (Firebase Admin FCM)
@@ -32,10 +40,44 @@ app.post('/api/quiz/submit', (req, res) => {
   quizSubmitHandler(req, res);
 });
 
+// Admin-only Question Bank import API
+app.post('/api/question-bank/import', (req, res) => {
+  questionBankImportHandler(req, res);
+});
+
+// Student-safe Question Bank reads and verified-admin CRUD.
+app.all('/api/question-bank/questions', (req, res) => {
+  questionBankQuestionsHandler(req, res);
+});
+
+app.post('/api/question-bank/practice-check', (req, res) => {
+  questionBankPracticeCheckHandler(req, res);
+});
+
+app.post('/api/question-bank/seed', (req, res) => {
+  questionBankSeedHandler(req, res);
+});
+
+app.get('/api/question-bank/archive', (req, res) => {
+  questionBankArchiveHandler(req, res);
+});
+
+app.post('/api/question-bank/archive-review', (req, res) => {
+  questionBankArchiveReviewHandler(req, res);
+});
+
+// Student-safe model-test reads and server-authoritative attempts.
+app.all('/api/model-tests', (req, res) => {
+  modelTestsHandler(req, res);
+});
+
 // Cloudinary Upload API Route
 app.post('/api/cloudinary/upload', async (req, res) => {
   try {
-    const { file, folder = 'shafinbd_jobs' } = req.body;
+    if (!isCloudinaryConfigured()) {
+      return res.status(503).json({ error: 'Cloudinary upload is not configured.' });
+    }
+    const { file, folder = 'shafinbd_jobs' } = req.body || {};
     if (!file) {
       return res.status(400).json({ error: 'Missing file payload' });
     }
@@ -103,7 +145,10 @@ app.post('/api/cloudinary/upload', async (req, res) => {
 // Cloudinary Auto-Delete (Destroy) API Route
 app.post('/api/cloudinary/delete', async (req, res) => {
   try {
-    const { public_id } = req.body;
+    if (!isCloudinaryConfigured()) {
+      return res.status(503).json({ error: 'Cloudinary delete is not configured.' });
+    }
+    const { public_id } = req.body || {};
     if (!public_id) {
       return res.status(400).json({ error: 'Missing public_id' });
     }
@@ -153,7 +198,7 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.get('/{*splat}', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

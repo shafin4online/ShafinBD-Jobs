@@ -26,13 +26,13 @@ import {
 import { JobContextType, DEFAULT_FILTERS, LOCAL_STORAGE_KEYS, AdminSubTab, AdminNotification } from './jobContextTypes';
 import { createGoogleProfile, createNewJobObject, createNewApplicationObject } from './jobHelpers';
 import { triggerPushBroadcast } from '../lib/pushNotification';
-import { ADMIN_EMAILS, INITIAL_CATEGORIES, INITIAL_SAMPLE_USERS, INITIAL_NOTIFICATIONS } from './jobConstants';
+import { INITIAL_CATEGORIES, INITIAL_SAMPLE_USERS, INITIAL_NOTIFICATIONS } from './jobConstants';
 import { processJobLifecycle } from './jobLifecycle';
 import { syncProfileToExtension } from '../lib/extensionSync';
 import { deleteFromCloudinary } from '../lib/cloudinary';
 
 // Re-export for components that import directly from JobContext
-export { ADMIN_EMAILS, processJobLifecycle };
+export { processJobLifecycle };
 
 const JobContext = createContext<JobContextType | undefined>(undefined);
 
@@ -69,13 +69,9 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
   const [showActivationModal, setShowActivationModal] = useState<boolean>(false);
 
-  const [role, setRoleState] = useState<'jobseeker' | 'admin'>(() => {
-    return (localStorage.getItem(LOCAL_STORAGE_KEYS.ROLE) as 'jobseeker' | 'admin') || 'jobseeker';
-  });
+  const [role, setRoleState] = useState<'jobseeker' | 'admin'>('jobseeker');
 
-  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(() => {
-    return localStorage.getItem(LOCAL_STORAGE_KEYS.ADMIN_AUTH) === 'true';
-  });
+  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
 
   const [activeTab, setActiveTabState] = useState<ActiveTab>(() => {
     if (typeof window !== 'undefined') {
@@ -86,6 +82,7 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'private-jobs',
         'university-admission',
         'exam-results',
+        'question-bank',
         'saved-jobs',
         'applications',
         'profile',
@@ -95,6 +92,9 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'about',
         'contact',
       ];
+      if (path.startsWith('question-bank')) {
+        return 'question-bank';
+      }
       if (validTabs.includes(path as ActiveTab)) {
         return path as ActiveTab;
       }
@@ -106,8 +106,20 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveTabState(tab);
     setSelectedJobForModal(null);
     if (typeof window !== 'undefined') {
-      if (window.location.hash) {
+      if (
+        window.location.hash &&
+        !window.location.hash.startsWith('#/question-bank') &&
+        !window.location.hash.startsWith('#question-bank')
+      ) {
         window.location.hash = '';
+      }
+      // Do not overwrite question-bank sub-routes (e.g. /question-bank/topic)
+      if (
+        tab === 'question-bank' &&
+        (window.location.pathname.startsWith('/question-bank') ||
+          window.location.hash.includes('question-bank'))
+      ) {
+        return;
       }
       const targetPath = tab === 'jobs' ? '/' : `/${tab}`;
       if (window.location.pathname !== targetPath) {
@@ -119,6 +131,7 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     const handlePopState = () => {
       if (typeof window !== 'undefined') {
+        const hash = window.location.hash.replace(/^#\/?/, '');
         const path = window.location.pathname.replace(/^\//, '');
         const validTabs: ActiveTab[] = [
           'jobs',
@@ -126,6 +139,7 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           'private-jobs',
           'university-admission',
           'exam-results',
+          'question-bank',
           'saved-jobs',
           'applications',
           'profile',
@@ -135,9 +149,13 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           'about',
           'contact',
         ];
-        if (validTabs.includes(path as ActiveTab)) {
+        if (hash.startsWith('question-bank') || path.startsWith('question-bank')) {
+          setActiveTabState('question-bank');
+        } else if (validTabs.includes(hash as ActiveTab)) {
+          setActiveTabState(hash as ActiveTab);
+        } else if (validTabs.includes(path as ActiveTab)) {
           setActiveTabState(path as ActiveTab);
-        } else if (path === '') {
+        } else if (path === '' && !hash) {
           setActiveTabState('jobs');
         }
       }
@@ -214,24 +232,34 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const checkAndSetAdmin = (email?: string | null) => {
-    if (!email) return false;
-    const cleanEmail = email.trim().toLowerCase();
-    const isTargetAdmin = ADMIN_EMAILS.some((e) => e.trim().toLowerCase() === cleanEmail);
-    if (isTargetAdmin) {
-      setRoleState('admin');
-      setIsAdminLoggedIn(true);
-      localStorage.setItem(LOCAL_STORAGE_KEYS.ROLE, 'admin');
-      localStorage.setItem(LOCAL_STORAGE_KEYS.ADMIN_AUTH, 'true');
-      return true;
-    } else {
-      setRoleState('jobseeker');
-      setIsAdminLoggedIn(false);
-      localStorage.setItem(LOCAL_STORAGE_KEYS.ROLE, 'jobseeker');
-      localStorage.setItem(LOCAL_STORAGE_KEYS.ADMIN_AUTH, 'false');
+  const applyAdminAuthorization = (isAdmin: boolean) => {
+    setIsAdminLoggedIn(isAdmin);
+    setRoleState(isAdmin ? 'admin' : 'jobseeker');
+    localStorage.removeItem(LOCAL_STORAGE_KEYS.ADMIN_AUTH);
+    localStorage.removeItem(LOCAL_STORAGE_KEYS.ROLE);
+  };
+
+  const checkAndSetAdmin = async (user: User | null, forceRefresh = false): Promise<boolean> => {
+    if (!user) {
+      applyAdminAuthorization(false);
+      return false;
+    }
+
+    try {
+      const token = await user.getIdTokenResult(forceRefresh);
+      const isAdmin = token.claims.admin === true;
+      applyAdminAuthorization(isAdmin);
+      return isAdmin;
+    } catch {
+      applyAdminAuthorization(false);
       return false;
     }
   };
+
+  useEffect(() => {
+    localStorage.removeItem(LOCAL_STORAGE_KEYS.ADMIN_AUTH);
+    localStorage.removeItem(LOCAL_STORAGE_KEYS.ROLE);
+  }, []);
 
   useEffect(() => {
     if (lang === 'BN') {
@@ -243,46 +271,27 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [lang]);
 
-  // Check admin whenever user email changes
-  useEffect(() => {
-    if (authUser?.email) {
-      const cleanEmail = authUser.email.trim().toLowerCase();
-      const isTargetAdmin = ADMIN_EMAILS.some((e) => e.trim().toLowerCase() === cleanEmail);
-      if (isTargetAdmin) {
-        setRoleState('admin');
-        setIsAdminLoggedIn(true);
-        localStorage.setItem(LOCAL_STORAGE_KEYS.ROLE, 'admin');
-        localStorage.setItem(LOCAL_STORAGE_KEYS.ADMIN_AUTH, 'true');
-      } else {
-        setRoleState('jobseeker');
-        setIsAdminLoggedIn(false);
-        localStorage.setItem(LOCAL_STORAGE_KEYS.ROLE, 'jobseeker');
-        localStorage.setItem(LOCAL_STORAGE_KEYS.ADMIN_AUTH, 'false');
-      }
-    } else {
-      setRoleState('jobseeker');
-      setIsAdminLoggedIn(false);
-      localStorage.setItem(LOCAL_STORAGE_KEYS.ROLE, 'jobseeker');
-      localStorage.setItem(LOCAL_STORAGE_KEYS.ADMIN_AUTH, 'false');
-    }
-  }, [authUser?.email]);
-
-  // Observer
+  // Firebase custom claims are the only client-side source of admin status.
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      setIsAuthLoading(true);
       setAuthUser(currentUser);
-      setIsAuthLoading(false);
-      if (currentUser) {
-        const updatedProf = createGoogleProfile(currentUser, profile.phone, profile.title);
-        setProfile((prev) => ({ ...updatedProf, ...prev, id: currentUser.uid }));
-        saveProfileToFirestore({ ...updatedProf, id: currentUser.uid });
-        if (currentUser.email) {
-          const isAdmin = checkAndSetAdmin(currentUser.email);
-          if (isAdmin) {
-            setActiveTab('admin');
-          }
-        }
+
+      if (!currentUser) {
+        applyAdminAuthorization(false);
+        setIsAuthLoading(false);
+        return;
       }
+
+      const updatedProf = createGoogleProfile(currentUser, profile.phone, profile.title);
+      setProfile((prev) => ({ ...updatedProf, ...prev, id: currentUser.uid }));
+      saveProfileToFirestore({ ...updatedProf, id: currentUser.uid });
+
+      const isAdmin = await checkAndSetAdmin(currentUser);
+      if (isAdmin) {
+        setActiveTab('admin');
+      }
+      setIsAuthLoading(false);
     });
     return () => unsubscribe();
   }, []);
@@ -345,13 +354,7 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!authUser?.uid) return;
     const unsubProfile = subscribeToProfile(authUser.uid, (loaded) => {
-      if (loaded) {
-        setProfile(loaded);
-        if (loaded.email) {
-          const isAdmin = checkAndSetAdmin(loaded.email);
-          if (isAdmin) setActiveTab('admin');
-        }
-      }
+      if (loaded) setProfile(loaded);
     }, () => {});
     return () => unsubProfile();
   }, [authUser?.uid]);
@@ -362,8 +365,7 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthLoading(true); setAuthError(null);
       const res = await signInWithPopup(auth, googleProvider);
       if (res.user) {
-        const userEmail = res.user.email || '';
-        const isAdmin = checkAndSetAdmin(userEmail);
+        const isAdmin = await checkAndSetAdmin(res.user, true);
         if (isAdmin) {
           setActiveTab('admin');
         } else {
@@ -385,8 +387,7 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       setIsAuthLoading(true); setAuthError(null);
       const res = await signInWithEmailAndPassword(auth, email, pass);
-      const targetEmail = res.user?.email || email;
-      const isAdmin = checkAndSetAdmin(targetEmail);
+      const isAdmin = await checkAndSetAdmin(res.user, true);
       if (isAdmin) {
         setActiveTab('admin');
       } else {
@@ -403,7 +404,7 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const newProf = createGoogleProfile(userCred.user, '', '');
       newProf.fullName = name || email.split('@')[0];
       setProfile(newProf); saveProfileToFirestore(newProf);
-      const isAdmin = checkAndSetAdmin(email);
+      const isAdmin = await checkAndSetAdmin(userCred.user, true);
       if (isAdmin) {
         setActiveTab('admin');
       } else {
@@ -411,31 +412,6 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch (error: any) { setAuthError(error); throw error; }
     finally { setIsAuthLoading(false); }
-  };
-
-  const directProfileLogin = (email: string, name: string) => {
-    const customId = `user-${Date.now().toString().slice(-6)}`;
-    const newProf: UserProfile = {
-      id: customId,
-      fullName: name || email.split('@')[0],
-      email,
-      phone: '',
-      title: 'Job Seeker',
-      location: 'Bangladesh',
-      skills: ['React', 'JavaScript'],
-      experience: '',
-      education: '',
-      bio: 'Direct registered profile',
-      registeredAt: new Date().toISOString().split('T')[0],
-      savedJobs: [],
-    };
-    setProfile(newProf); saveProfileToFirestore(newProf);
-    const isAdmin = checkAndSetAdmin(email);
-    if (isAdmin) {
-      setActiveTab('admin');
-    } else {
-      setActiveTab('profile');
-    }
   };
 
   const logoutUser = async () => {
@@ -594,16 +570,13 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const setRole = (newRole: 'jobseeker' | 'admin') => setRoleState(newRole);
-
-  const loginAdmin = (passcode: string) => {
-    if (passcode === 'admin123' || passcode === 'admin') {
-      setIsAdminLoggedIn(true); setRoleState('admin'); return true;
-    }
-    return false;
+  const setRole = (newRole: 'jobseeker' | 'admin') => {
+    setRoleState(newRole === 'admin' && isAdminLoggedIn ? 'admin' : 'jobseeker');
   };
 
-  const logoutAdmin = () => { setIsAdminLoggedIn(false); setRoleState('jobseeker'); };
+  const logoutAdmin = async () => {
+    await logoutUser();
+  };
 
   const resetFilters = () => setFilters(DEFAULT_FILTERS);
 
@@ -622,9 +595,9 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isFirebaseConnected, firebaseProjectId: firebaseConfig.projectId, isAuthLoading,
         authError, setAuthError, showAuthModal, setShowAuthModal,
         showActivationModal, setShowActivationModal, signInWithGoogle,
-        signInWithEmail, registerWithEmail, directProfileLogin, logoutUser, addJob,
+        signInWithEmail, registerWithEmail, logoutUser, addJob,
         updateJob, deleteJob, toggleJobStatus, toggleJobFeatured, updateProfile, updateProfileSection, applyForJob,
-        updateApplicationStatus, toggleSaveJob, setRole, loginAdmin, logoutAdmin, setFilters,
+        updateApplicationStatus, toggleSaveJob, setRole, logoutAdmin, setFilters,
         resetFilters, setActiveTab, resetAllData, selectedJobForModal, setSelectedJobForModal,
         lang, setLang, isDarkMode, toggleDarkMode,
       }}

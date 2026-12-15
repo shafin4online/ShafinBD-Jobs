@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import {
   HelpCircle,
   PlusCircle,
@@ -36,9 +36,9 @@ import {
   createQuestion,
   updateQuestion,
   deleteQuestion,
-  getLocalCustomQuestions,
 } from '../../../modules/questionBank/services/questionService';
-import { SEED_QUESTIONS } from '../../../modules/questionBank/data/seedData';
+
+const ExcelBulkQuestionImporter = lazy(() => import('./ExcelBulkQuestionImporter').then((module) => ({ default: module.ExcelBulkQuestionImporter })));
 
 type ActiveTab = 'list' | 'create' | 'subjects' | 'import';
 
@@ -102,13 +102,6 @@ export const AdminQuestionBankManagement: React.FC = () => {
   const [newTopicDesc, setNewTopicDesc] = useState('');
   const [isCreatingTopic, setIsCreatingTopic] = useState(false);
 
-  // Bulk Import State
-  const [bulkText, setBulkText] = useState('');
-  const [importSubjectId, setImportSubjectId] = useState('');
-  const [importTopicId, setImportTopicId] = useState('');
-  const [parsedRows, setParsedRows] = useState<any[]>([]);
-  const [isImporting, setIsImporting] = useState(false);
-
   // Load Subjects on mount
   useEffect(() => {
     loadSubjects();
@@ -165,10 +158,11 @@ export const AdminQuestionBankManagement: React.FC = () => {
         difficulty: selectedDifficulty !== 'all' ? (selectedDifficulty as QuestionDifficulty) : undefined,
         limitCount: 100,
         onlyActive: false,
+        includeAnswers: true,
       });
       setQuestions(res.questions);
     } catch {
-      setQuestions([...getLocalCustomQuestions(), ...SEED_QUESTIONS]);
+      setQuestions([]);
     } finally {
       setIsLoading(false);
     }
@@ -375,100 +369,6 @@ export const AdminQuestionBankManagement: React.FC = () => {
     }
   };
 
-  // Parse Bulk text into questions
-  const parseBulkCSV = () => {
-    if (!bulkText.trim()) return;
-    const lines = bulkText.split('\n').filter((l) => l.trim().length > 0);
-    const parsed: any[] = [];
-
-    // Header check
-    let startIdx = 0;
-    if (lines[0].toLowerCase().includes('question') || lines[0].includes('প্রশ্ন')) {
-      startIdx = 1;
-    }
-
-    for (let i = startIdx; i < lines.length; i++) {
-      const line = lines[i];
-      // Split by tab or comma
-      const parts = line.includes('\t')
-        ? line.split('\t')
-        : line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/); // CSV regex split
-      const clean = parts.map((p) => p.replace(/^"|"$/g, '').trim());
-
-      if (clean.length >= 6) {
-        const question = clean[0];
-        const optionA = clean[1];
-        const optionB = clean[2];
-        const optionC = clean[3];
-        const optionD = clean[4];
-        let ans = clean[5].toUpperCase();
-        if (ans === 'ক' || ans === '1') ans = 'A';
-        if (ans === 'খ' || ans === '2') ans = 'B';
-        if (ans === 'গ' || ans === '3') ans = 'C';
-        if (ans === 'ঘ' || ans === '4') ans = 'D';
-
-        const explanation = clean[6] || '';
-        const examName = clean[7] || '';
-
-        if (question && optionA && optionB && optionC && optionD && ['A', 'B', 'C', 'D'].includes(ans)) {
-          parsed.push({
-            question,
-            options: { A: optionA, B: optionB, C: optionC, D: optionD },
-            correctAnswer: ans as CorrectAnswer,
-            explanation,
-            examName,
-          });
-        }
-      }
-    }
-
-    setParsedRows(parsed);
-  };
-
-  const handleExecuteImport = async () => {
-    if (!importSubjectId || !importTopicId) {
-      showNotification('ইমপোর্টের জন্য বিষয় ও অধ্যায় নির্ধারণ করুন', 'error');
-      return;
-    }
-    if (parsedRows.length === 0) {
-      showNotification('ইমপোর্ট করার মতো কোনো বৈধ প্রশ্ন নেই', 'error');
-      return;
-    }
-
-    setIsImporting(true);
-    let successCount = 0;
-    try {
-      for (const row of parsedRows) {
-        await createQuestion({
-          subjectId: importSubjectId,
-          topicId: importTopicId,
-          question: row.question,
-          options: row.options,
-          correctAnswer: row.correctAnswer,
-          explanation: row.explanation,
-          difficulty: 'medium',
-          examName: row.examName,
-          isActive: true,
-        });
-        successCount++;
-      }
-      showNotification(`সফলভাবে ${successCount}টি প্রশ্ন ইমপোর্ট করা হয়েছে!`);
-      setBulkText('');
-      setParsedRows([]);
-      loadQuestionList();
-      setActiveTab('list');
-    } catch (err: any) {
-      showNotification(`ইমপোর্ট করার সময় কিছু ত্রুটি ঘটেছে: ${err?.message}`, 'error');
-    } finally {
-      setIsImporting(false);
-    }
-  };
-
-  const sampleTemplate = `প্রশ্ন,অপশন ক,অপশন খ,অপশন গ,অপশন ঘ,সঠিক উত্তর,ব্যাখ্যা,পরীক্ষার নাম
-চর্যাপদের আদি কবি কে?,লুইপা,শবরপা,ভুসুকুপা,কাহ্নপা,A,চর্যাপদের প্রথম পদটি রচনা করেন লুইপা।,বিসিএস প্রিলিমিনারি
-বাংলা ভাষার মূল উৎস কোনটি?,বৈদিক,পালি,প্রাকৃত,অপভ্রংশ,C,প্রাকৃত ভাষা থেকে বাংলা ভাষার জন্ম।,প্রাথমিক শিক্ষক নিয়োগ
-সবার উপরে মানুষ সত্য তাহার উপরে নাই কার উক্তি?,বিদ্যাপতি,চণ্ডীদাস,জ্ঞানদাস,রামপ্রসাদ,B,মধ্যযুগের কবি চণ্ডীদাসের অমর বাণী।,৪৭তম বিসিএস`;
-
   return (
     <div className="space-y-6">
       {/* Action Notification Alert */}
@@ -565,7 +465,7 @@ export const AdminQuestionBankManagement: React.FC = () => {
             }`}
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>বাল্ক ইমপোর্ট (CSV)</span>
+            <span>বাল্ক ইমপোর্ট (Excel / CSV)</span>
           </button>
         </div>
       </div>
@@ -657,12 +557,21 @@ export const AdminQuestionBankManagement: React.FC = () => {
               <p className="text-xs text-slate-500 max-w-md mx-auto">
                 আপনার নির্বাচিত ফিল্টারে কোনো প্রশ্ন নেই। ফিল্টার পরিবর্তন করুন অথবা নতুন প্রশ্ন যুক্ত করুন।
               </p>
-              <button
-                onClick={() => setActiveTab('create')}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer"
-              >
-                নতুন প্রশ্ন তৈরি করুন
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                <button
+                  onClick={() => setActiveTab('import')}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Excel / CSV থেকে বাল্ক ইমপোর্ট করুন</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('create')}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer"
+                >
+                  নতুন প্রশ্ন তৈরি করুন
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">
@@ -1250,151 +1159,17 @@ export const AdminQuestionBankManagement: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 4: BULK CSV IMPORT */}
+      {/* TAB 4: BULK EXCEL / CSV IMPORT ENGINE */}
       {activeTab === 'import' && (
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-md space-y-6">
-          <div>
-            <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
-              <FileSpreadsheet className="w-5 h-5 text-indigo-600" />
-              <span>বাল্ক প্রশ্ন ইমপোর্ট ইঞ্জিন (Bulk CSV / Excel Uploader)</span>
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              একসাথে ৫০ বা ১০০+ প্রশ্ন CSV ফরম্যাটে পেস্ট করে এক ক্লিকে প্রশ্নব্যাংকে আপলোড করুন।
-            </p>
-          </div>
-
-          {/* Step 1: Select Subject and Topic */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-slate-700 font-extrabold mb-1">
-                টার্গেট বিষয় নির্বাচন করুন <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={importSubjectId}
-                onChange={(e) => {
-                  setImportSubjectId(e.target.value);
-                  setImportTopicId('');
-                }}
-                className="w-full px-3.5 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-slate-900 font-bold focus:outline-indigo-500 text-xs"
-              >
-                <option value="">বিষয় নির্বাচন করুন...</option>
-                {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-extrabold mb-1">
-                টার্গেট অধ্যায় / টপিক নির্বাচন করুন <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={importTopicId}
-                onChange={(e) => setImportTopicId(e.target.value)}
-                disabled={!importSubjectId}
-                className="w-full px-3.5 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-slate-900 font-bold focus:outline-indigo-500 text-xs disabled:opacity-50"
-              >
-                <option value="">অধ্যায় নির্বাচন করুন...</option>
-                {formTopics.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Sample template box */}
-          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-slate-800">CSV টেমপ্লেট ফরম্যাট (নমুনা কপি করুন):</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setBulkText(sampleTemplate);
-                  showNotification('নমুনা CSV ডাটা বক্সে বসানো হয়েছে!');
-                }}
-                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg cursor-pointer"
-              >
-                নমুনা ডাটা ব্যবহার করুন
-              </button>
-            </div>
-            <pre className="p-3 bg-white rounded-xl border border-slate-200 text-[11px] text-slate-600 overflow-x-auto whitespace-pre font-mono">
-              {sampleTemplate}
-            </pre>
-          </div>
-
-          {/* Paste CSV Area */}
-          <div className="space-y-2 text-xs">
-            <label className="block text-slate-700 font-extrabold">
-              CSV ডাটা এখানে পেস্ট করুন (Paste CSV Rows) <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              value={bulkText}
-              onChange={(e) => setBulkText(e.target.value)}
-              rows={8}
-              placeholder="প্রশ্ন,অপশন ক,অপশন খ,অপশন গ,অপশন ঘ,সঠিক উত্তর (A/B/C/D),ব্যাখ্যা,পরীক্ষার নাম..."
-              className="w-full p-4 bg-slate-50 rounded-2xl border border-slate-200 font-mono text-xs text-slate-900 focus:outline-indigo-500"
-            />
-            <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={parseBulkCSV}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl shadow-xs cursor-pointer"
-              >
-                ডাটা যাচাই ও প্রিভিউ করুন (Parse CSV)
-              </button>
-              {parsedRows.length > 0 && (
-                <span className="font-extrabold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-xl">
-                  ✓ {parsedRows.length}টি বৈধ প্রশ্ন পাওয়া গেছে
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Parsed Rows Preview Table */}
-          {parsedRows.length > 0 && (
-            <div className="space-y-3">
-              <h4 className="text-xs font-black text-slate-800">
-                প্রিভিউ ({parsedRows.length}টি প্রশ্ন ডাটাবেজে যুক্ত হতে প্রস্তুত):
-              </h4>
-              <div className="max-h-60 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/50 p-2 space-y-2 text-xs">
-                {parsedRows.map((r, i) => (
-                  <div key={i} className="p-3 bg-white rounded-xl border border-slate-200/80 shadow-2xs space-y-1">
-                    <p className="font-bold text-slate-900">
-                      {i + 1}. {r.question}
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 text-[11px] text-slate-600">
-                      <span>ক: {r.options.A}</span>
-                      <span>খ: {r.options.B}</span>
-                      <span>গ: {r.options.C}</span>
-                      <span>ঘ: {r.options.D}</span>
-                    </div>
-                    <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md inline-block">
-                      সঠিক উত্তর: {r.correctAnswer}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex justify-end pt-3">
-                <button
-                  type="button"
-                  onClick={handleExecuteImport}
-                  disabled={isImporting || !importSubjectId || !importTopicId}
-                  className="px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-lg transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>
-                    {isImporting ? 'ইমপোর্ট হচ্ছে...' : `${parsedRows.length}টি প্রশ্ন ইমপোর্ট সম্পন্ন করুন`}
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        <Suspense fallback={<div className="p-8 text-center text-slate-500">ইমপোর্ট টুল লোড হচ্ছে…</div>}>
+          <ExcelBulkQuestionImporter
+            onSuccess={() => {
+              showNotification('প্রশ্নসমূহ সফলভাবে প্রশ্নব্যাংকে ইমপোর্ট করা হয়েছে!');
+              loadQuestionList();
+              setActiveTab('list');
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

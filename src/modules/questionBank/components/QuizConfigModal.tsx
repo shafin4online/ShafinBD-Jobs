@@ -13,6 +13,8 @@ import {
   ShieldAlert,
   Loader2,
   Check,
+  Heart,
+  RotateCcw,
 } from 'lucide-react';
 import {
   QuestionBankSubject,
@@ -23,7 +25,7 @@ import {
   QuizMode,
 } from '../../../types/questionBank';
 import { getTopicsBySubject } from '../services/topicService';
-import { getRandomQuestions } from '../services/questionService';
+import { getPersonalQuestionPool, getRandomQuestions } from '../services/questionService';
 import { startQuizAttempt } from '../services/quizService';
 
 interface QuizConfigModalProps {
@@ -103,28 +105,30 @@ export const QuizConfigModal: React.FC<QuizConfigModalProps> = ({
 
   const currentSubject = subjects.find((s) => s.id === selectedSubjectId);
   const currentTopic = topics.find((t) => t.id === selectedTopicId);
+  const isPersonalPool = mode === 'favorites' || mode === 'wrong' || mode === 'unanswered';
 
   // Calculate duration in seconds based on selection
-  const calculateDurationSeconds = (): number => {
+  const calculateDurationSeconds = (actualQuestionCount = questionCount): number => {
     switch (timerOption) {
       case 'none':
         return 0;
       case 'per-30s':
-        return questionCount * 30;
+        return actualQuestionCount * 30;
       case 'per-60s':
-        return questionCount * 60;
+        return actualQuestionCount * 60;
       case 'total-10m':
         return 10 * 60;
       case 'total-20m':
         return 20 * 60;
       default:
-        return questionCount * 60;
+        return actualQuestionCount * 60;
     }
   };
 
   const handleStart = async () => {
-    if (!userId && onOpenAuthModal) {
-      onOpenAuthModal();
+    if (!userId) {
+      onOpenAuthModal?.();
+      setErrorMessage('কুইজ সংরক্ষণ ও ব্যক্তিগত প্রশ্নের তালিকা ব্যবহারের জন্য সাইন ইন করুন।');
       return;
     }
 
@@ -137,36 +141,53 @@ export const QuizConfigModal: React.FC<QuizConfigModalProps> = ({
     setIsStarting(true);
 
     try {
-      // 1. Fetch randomized questions
-      const fetchParams: any = {
-        count: questionCount,
-        difficulty: difficulty === 'mixed' ? undefined : difficulty,
-      };
+      // 1. Fetch randomized questions from the selected public or personal pool.
+      let questions: QuestionBankQuestion[];
+      if (isPersonalPool) {
+        questions = await getPersonalQuestionPool(
+          userId,
+          mode as 'favorites' | 'wrong' | 'unanswered',
+          questionCount,
+          difficulty === 'mixed' ? undefined : difficulty
+        );
+      } else {
+        const fetchParams: any = {
+          count: questionCount,
+          difficulty: difficulty === 'mixed' ? undefined : difficulty,
+          allowLocalFallback: false,
+        };
 
-      if (mode === 'subject' && selectedSubjectId) {
-        fetchParams.subjectId = selectedSubjectId;
-        if (selectedTopicId) {
-          fetchParams.topicId = selectedTopicId;
+        if (mode === 'subject' && selectedSubjectId) {
+          fetchParams.subjectId = selectedSubjectId;
+          if (selectedTopicId) fetchParams.topicId = selectedTopicId;
         }
+        questions = await getRandomQuestions(fetchParams);
       }
 
-      const questions = await getRandomQuestions(fetchParams);
-
       if (questions.length === 0) {
-        setErrorMessage('নির্বাচিত ফিল্টারের আওতায় কোনো প্রশ্ন পাওয়া যায়নি। অন্য বিষয় বা ফিল্টার চেষ্টা করুন।');
+        setErrorMessage(isPersonalPool
+          ? 'এই ব্যক্তিগত তালিকায় নির্বাচিত কঠিনতার কোনো প্রশ্ন নেই। অন্য কঠিনতা বা বিষয়ভিত্তিক কুইজ চেষ্টা করুন।'
+          : 'নির্বাচিত ফিল্টারের আওতায় কোনো প্রশ্ন পাওয়া যায়নি। অন্য বিষয় বা ফিল্টার চেষ্টা করুন।');
         setIsStarting(false);
         return;
       }
 
       // 2. Prepare Config
-      const durationSeconds = calculateDurationSeconds();
+      const durationSeconds = calculateDurationSeconds(questions.length);
+      const personalTitles = {
+        favorites: 'প্রিয় প্রশ্নের কুইজ',
+        wrong: 'ভুল প্রশ্নের রিভিশন',
+        unanswered: 'দেখা কিন্তু অনুত্তরিত প্রশ্নের কুইজ',
+      };
       const config: QuizConfigOptions = {
         title:
           mode === 'subject'
             ? `${currentSubject?.name || 'বিষয়ভিত্তিক'} কুইজ${
                 currentTopic ? ` (${currentTopic.name})` : ''
               }`
-            : 'সমন্বিত বিষয়ভিত্তিক কুইজ (Mixed Quiz)',
+            : isPersonalPool
+              ? personalTitles[mode as keyof typeof personalTitles]
+              : 'সমন্বিত বিষয়ভিত্তিক কুইজ (Mixed Quiz)',
         mode,
         subjectId: mode === 'subject' ? selectedSubjectId : undefined,
         subjectName: mode === 'subject' ? currentSubject?.name : undefined,
@@ -270,7 +291,35 @@ export const QuizConfigModal: React.FC<QuizConfigModalProps> = ({
                   <div className="text-xs text-slate-500">সব বিষয় মিলিয়ে প্রশ্ন</div>
                 </div>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setMode('favorites')}
+                className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition-all ${mode === 'favorites' ? 'border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/20' : 'border-slate-200 hover:border-slate-300 bg-white'}`}
+              >
+                <Heart className={`w-4 h-4 mt-0.5 shrink-0 ${mode === 'favorites' ? 'text-rose-500' : 'text-slate-400'}`} />
+                <div><div className="text-sm font-semibold text-slate-900">প্রিয় প্রশ্ন</div><div className="text-xs text-slate-500">বুকমার্ক করা প্রশ্ন</div></div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMode('wrong')}
+                className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition-all ${mode === 'wrong' ? 'border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/20' : 'border-slate-200 hover:border-slate-300 bg-white'}`}
+              >
+                <RotateCcw className={`w-4 h-4 mt-0.5 shrink-0 ${mode === 'wrong' ? 'text-amber-600' : 'text-slate-400'}`} />
+                <div><div className="text-sm font-semibold text-slate-900">ভুল প্রশ্ন</div><div className="text-xs text-slate-500">আগে ভুল উত্তর দেওয়া</div></div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMode('unanswered')}
+                className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition-all ${mode === 'unanswered' ? 'border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/20' : 'border-slate-200 hover:border-slate-300 bg-white'}`}
+              >
+                <Clock className={`w-4 h-4 mt-0.5 shrink-0 ${mode === 'unanswered' ? 'text-indigo-600' : 'text-slate-400'}`} />
+                <div><div className="text-sm font-semibold text-slate-900">অনুত্তরিত</div><div className="text-xs text-slate-500">দেখেছেন, উত্তর দেননি</div></div>
+              </button>
             </div>
+            {isPersonalPool && <p className="mt-2 text-xs text-slate-500">ব্যক্তিগত কুইজ আপনার বর্তমান অ্যাকাউন্টের Firestore favorites ও question progress থেকে তৈরি হবে।</p>}
           </div>
 
           {/* Subject & Topic Selectors (if Subject Mode) */}

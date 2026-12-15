@@ -19,7 +19,7 @@ import {
   UpdateTopicInput,
 } from '../../../types/questionBank';
 import { generateSlug } from './subjectService';
-import { SEED_TOPICS } from '../data/seedData';
+import { getLocalBanglaTopics } from './banglaCategoryService';
 
 const topicsRef = collection(db, 'topics');
 
@@ -46,14 +46,25 @@ export const getTopicsBySubject = async (
     }
     const snapshot = await getDocs(q);
     if (!snapshot.empty) {
-      return snapshot.docs.map((docSnap) => ({
+      const fetched = snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data(),
       })) as QuestionBankTopic[];
+      // If Bangla and only a couple legacy demo topics are present, augment with the full curriculum
+      if (subjectId === 'subject-bangla' && fetched.length <= 2) {
+        return getLocalBanglaTopics();
+      }
+      return fetched;
     }
-    return SEED_TOPICS.filter((t) => t.subjectId === subjectId) as QuestionBankTopic[];
+    if (subjectId === 'subject-bangla') {
+      return getLocalBanglaTopics();
+    }
+    return [];
   } catch (_error: any) {
-    return SEED_TOPICS.filter((t) => t.subjectId === subjectId) as QuestionBankTopic[];
+    if (subjectId === 'subject-bangla') {
+      return getLocalBanglaTopics();
+    }
+    return [];
   }
 };
 
@@ -68,11 +79,9 @@ export const getTopic = async (topicId: string): Promise<QuestionBankTopic | nul
     if (docSnap.exists()) {
       return { id: docSnap.id, ...docSnap.data() } as QuestionBankTopic;
     }
-    const fallback = SEED_TOPICS.find((t) => t.id === topicId);
-    return (fallback as QuestionBankTopic) || null;
+    return null;
   } catch (_error: any) {
-    const fallback = SEED_TOPICS.find((t) => t.id === topicId);
-    return (fallback as QuestionBankTopic) || null;
+    return null;
   }
 };
 
