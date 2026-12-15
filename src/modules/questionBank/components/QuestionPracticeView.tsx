@@ -16,7 +16,9 @@ import {
   TrendingUp,
   Share2,
   BookmarkCheck,
-  ListFilter
+  ListFilter,
+  Search,
+  Loader2,
 } from 'lucide-react';
 import { 
   QuestionBankQuestion, 
@@ -24,7 +26,7 @@ import {
   QuestionBankTopic, 
   CorrectAnswer 
 } from '../../../types/questionBank';
-import { markQuestionViewed, saveAnswer } from '../services/progressService';
+import { markQuestionViewed, revealQuestionAnswer, saveAnswer } from '../services/progressService';
 import { toggleFavorite, isFavorite } from '../services/favoriteService';
 
 interface QuestionPracticeViewProps {
@@ -33,6 +35,9 @@ interface QuestionPracticeViewProps {
   topic: QuestionBankTopic | null;
   userId?: string | null;
   title?: string;
+  hasMoreQuestions?: boolean;
+  isLoadingMoreQuestions?: boolean;
+  onLoadMoreQuestions?: () => void;
   onBack: () => void;
   onComplete?: () => void;
 }
@@ -43,11 +48,16 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
   topic,
   userId,
   title,
+  hasMoreQuestions = false,
+  isLoadingMoreQuestions = false,
+  onLoadMoreQuestions,
   onBack,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   // Record user answers: { [questionId]: { selectedAnswer: CorrectAnswer; isCorrect: boolean } }
   const [userAnswers, setUserAnswers] = useState<Record<string, { selectedAnswer: CorrectAnswer; isCorrect: boolean }>>({});
+  const [revealedSolutions, setRevealedSolutions] = useState<Record<string, { correctAnswer: CorrectAnswer; explanation: string }>>({});
+  const [checkingQuestionId, setCheckingQuestionId] = useState<string | null>(null);
   // Track favorite questions: { [questionId]: boolean }
   const [favorites, setFavorites] = useState<Record<string, boolean>>({});
   // Mode toggle: 'practice' (test yourself) or 'reading' (see answer & explanation directly)
@@ -56,8 +66,44 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
   const [showQuestionGrid, setShowQuestionGrid] = useState(false);
   // Completed test summary state
   const [isFinished, setIsFinished] = useState(false);
+  const [practiceSearch, setPracticeSearch] = useState('');
+  const [difficultyFilter, setDifficultyFilter] = useState<'all' | 'easy' | 'medium' | 'hard'>('all');
+  const [yearFilter, setYearFilter] = useState('all');
 
   const currentQuestion = questions[currentIndex] || null;
+  const currentSolution = currentQuestion ? revealedSolutions[currentQuestion.id] : undefined;
+  const availableYears: number[] = Array.from(
+    new Set<number>(questions.map((question) => question.examYear).filter((year): year is number => typeof year === 'number'))
+  ).sort((a, b) => b - a);
+  const matchingQuestions = questions
+    .map((question, index) => ({ question, index }))
+    .filter(({ question }) => {
+      const search = practiceSearch.trim().toLocaleLowerCase();
+      const searchableText = [
+        question.question,
+        question.options?.A,
+        question.options?.B,
+        question.options?.C,
+        question.options?.D,
+        question.examName,
+        question.source,
+        ...(question.tags || []),
+      ].filter(Boolean).join(' ').toLocaleLowerCase();
+      const matchesSearch = !search || searchableText.includes(search);
+      const matchesDifficulty = difficultyFilter === 'all' || question.difficulty === difficultyFilter;
+      const matchesYear = yearFilter === 'all' || String(question.examYear || '') === yearFilter;
+      return matchesSearch && matchesDifficulty && matchesYear;
+    });
+
+  useEffect(() => {
+    if (viewMode !== 'reading' || !currentQuestion || revealedSolutions[currentQuestion.id] || !userId) return;
+    const questionId = currentQuestion.id;
+    setCheckingQuestionId(questionId);
+    revealQuestionAnswer(questionId)
+      .then((solution) => setRevealedSolutions((previous) => ({ ...previous, [questionId]: solution })))
+      .catch((error) => console.warn('Could not reveal practice answer:', error))
+      .finally(() => setCheckingQuestionId((current) => current === questionId ? null : current));
+  }, [viewMode, currentQuestion?.id, userId, revealedSolutions]);
 
   // Sync viewed status and favorite state when current question changes
   useEffect(() => {
@@ -109,25 +155,24 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
   const handleSelectOption = async (optionKey: CorrectAnswer) => {
     if (!currentQuestion) return;
     if (viewMode === 'reading') return; // In reading mode, options are informational
-
-    const isCorrect = optionKey === currentQuestion.correctAnswer;
-
-    // Update local state immediately for snappy UI
-    setUserAnswers((prev) => ({
-      ...prev,
-      [currentQuestion.id]: {
-        selectedAnswer: optionKey,
-        isCorrect,
-      },
-    }));
-
-    // Save to Firestore if authenticated
-    if (userId) {
-      try {
-        await saveAnswer(userId, currentQuestion, optionKey);
-      } catch (err) {
-        console.error('Error saving answer:', err);
-      }
+    if (!userId) {
+      alert('উত্তর যাচাই ও ব্যাখ্যা দেখতে সাইন ইন করুন।');
+      return;
+    }
+    if (checkingQuestionId) return;
+    const questionId = currentQuestion.id;
+    setCheckingQuestionId(questionId);
+    try {
+      const result = await saveAnswer(userId, currentQuestion, optionKey);
+      setUserAnswers((previous) => ({ ...previous, [questionId]: { selectedAnswer: optionKey, isCorrect: result.isCorrect } }));
+      setRevealedSolutions((previous) => ({
+        ...previous,
+        [questionId]: { correctAnswer: result.correctAnswer, explanation: result.explanation },
+      }));
+    } catch (error: any) {
+      alert(error?.message || 'উত্তর যাচাই করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setCheckingQuestionId(null);
     }
   };
 
@@ -168,6 +213,7 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
 
   const handleRestart = () => {
     setUserAnswers({});
+    setRevealedSolutions({});
     setCurrentIndex(0);
     setIsFinished(false);
   };
@@ -347,6 +393,65 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
         </div>
       </div>
 
+      {/* Search/filter is scoped to the questions currently loaded in this practice session. */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-2xs space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_150px_120px] gap-2.5">
+          <label className="relative">
+            <span className="sr-only">Loaded question search</span>
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              value={practiceSearch}
+              onChange={(event) => setPracticeSearch(event.target.value)}
+              placeholder="লোড করা প্রশ্নে খুঁজুন"
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            />
+          </label>
+          <label>
+            <span className="sr-only">Difficulty filter</span>
+            <select
+              value={difficultyFilter}
+              onChange={(event) => setDifficultyFilter(event.target.value as typeof difficultyFilter)}
+              className="w-full py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm"
+            >
+              <option value="all">সব কঠিনতা</option>
+              <option value="easy">সহজ</option>
+              <option value="medium">মাঝারি</option>
+              <option value="hard">কঠিন</option>
+            </select>
+          </label>
+          <label>
+            <span className="sr-only">Exam year filter</span>
+            <select
+              value={yearFilter}
+              onChange={(event) => setYearFilter(event.target.value)}
+              className="w-full py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm"
+            >
+              <option value="all">সব সাল</option>
+              {availableYears.map((year) => <option key={year} value={String(year)}>{year}</option>)}
+            </select>
+          </label>
+        </div>
+        {(practiceSearch.trim() || difficultyFilter !== 'all' || yearFilter !== 'all') && (
+          <div className="space-y-2">
+            <div className="text-xs text-slate-500">বর্তমানে লোড করা {questions.length}টি প্রশ্নের মধ্যে {matchingQuestions.length}টি মিলেছে।</div>
+            <div className="grid gap-1.5">
+              {matchingQuestions.slice(0, 6).map(({ question, index }) => (
+                <button
+                  key={question.id}
+                  type="button"
+                  onClick={() => { setCurrentIndex(index); setPracticeSearch(''); }}
+                  className="w-full text-left px-3 py-2 rounded-lg bg-slate-50 hover:bg-emerald-50 border border-slate-100 text-xs sm:text-sm text-slate-700 line-clamp-2"
+                >
+                  <span className="font-bold text-emerald-700 mr-2">প্রশ্ন {index + 1}</span>
+                  {question.question}
+                </button>
+              ))}
+              {matchingQuestions.length === 0 && <p className="text-xs text-slate-500">কোনো মিল পাওয়া যায়নি।</p>}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Quick Jump Drawer (if open) */}
       {showQuestionGrid && (
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm animate-in fade-in duration-200">
@@ -436,8 +541,8 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
               if (!optionText) return null;
 
               const isSelected = currentAnswerRecord?.selectedAnswer === optionKey;
-              const isCorrectOption = optionKey === currentQuestion.correctAnswer;
-              const showSolution = viewMode === 'reading' || hasAnsweredCurrent;
+              const isCorrectOption = optionKey === currentSolution?.correctAnswer;
+              const showSolution = Boolean(currentSolution && (viewMode === 'reading' || hasAnsweredCurrent));
 
               let optionStyle = 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-800';
               let badgeStyle = 'bg-slate-100 text-slate-700 border-slate-200';
@@ -459,7 +564,7 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
                 <button
                   key={optionKey}
                   onClick={() => handleSelectOption(optionKey)}
-                  disabled={viewMode === 'reading' || hasAnsweredCurrent}
+                  disabled={viewMode === 'reading' || hasAnsweredCurrent || checkingQuestionId === currentQuestion.id}
                   className={`w-full flex items-center justify-between gap-3 p-3.5 sm:p-4 rounded-xl border text-left transition-all duration-150 cursor-pointer ${optionStyle} ${
                     viewMode === 'reading' || hasAnsweredCurrent ? 'cursor-default' : 'active:scale-99'
                   }`}
@@ -488,7 +593,7 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
           </div>
 
           {/* Explanation Section (Revealed when answered or in Reading Mode) */}
-          {(viewMode === 'reading' || hasAnsweredCurrent) && (
+          {(viewMode === 'reading' || hasAnsweredCurrent) && currentSolution && (
             <div className="mt-6 p-4 sm:p-5 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2.5 animate-in fade-in duration-200">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2 text-xs font-bold text-amber-900">
@@ -497,13 +602,13 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800 bg-emerald-100/80 border border-emerald-300 px-2.5 py-0.5 rounded-md">
                   <Check className="w-3.5 h-3.5" />
-                  <span>সঠিক উত্তর: ({getBanglaOptionLetter(currentQuestion.correctAnswer)})</span>
+                  <span>সঠিক উত্তর: ({getBanglaOptionLetter(currentSolution.correctAnswer)})</span>
                 </span>
               </div>
 
               <div className="text-xs sm:text-sm text-slate-800 leading-relaxed font-sans pt-1">
-                {currentQuestion.explanation ? (
-                  currentQuestion.explanation
+                {currentSolution.explanation ? (
+                  currentSolution.explanation
                 ) : (
                   <span className="text-slate-500 italic">এই প্রশ্নের জন্য অতিরিক্ত কোনো ব্যাখ্যা নেই।</span>
                 )}
@@ -534,6 +639,20 @@ export const QuestionPracticeView: React.FC<QuestionPracticeViewProps> = ({
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
+        </div>
+      )}
+      {hasMoreQuestions && onLoadMoreQuestions && (
+        <div className="flex flex-col items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onLoadMoreQuestions}
+            disabled={isLoadingMoreQuestions}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-60 font-semibold text-sm transition-colors"
+          >
+            {isLoadingMoreQuestions ? <Loader2 className="w-4 h-4 animate-spin" /> : <BookOpen className="w-4 h-4" />}
+            {isLoadingMoreQuestions ? 'লোড হচ্ছে…' : 'আরও প্রশ্ন আনুন'}
+          </button>
+          <span className="text-[11px] text-slate-400">একবারে আরও ৫০টি প্রশ্ন যোগ হবে।</span>
         </div>
       )}
     </div>

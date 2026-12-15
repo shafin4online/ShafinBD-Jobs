@@ -10,8 +10,9 @@ import {
   Check, 
   Sparkles 
 } from 'lucide-react';
-import { QuestionBankQuestion, QuestionBankSubject } from '../../../types/questionBank';
+import { CorrectAnswer, QuestionBankQuestion, QuestionBankSubject } from '../../../types/questionBank';
 import { getUserFavoriteQuestions, removeFavorite } from '../services/favoriteService';
+import { revealQuestionAnswer } from '../services/progressService';
 
 interface FavoritesViewProps {
   userId: string | null;
@@ -31,6 +32,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
   const [favoriteQuestions, setFavoriteQuestions] = useState<QuestionBankQuestion[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('all');
+  const [revealedAnswers, setRevealedAnswers] = useState<Record<string, { correctAnswer: CorrectAnswer; explanation: string }>>({});
 
   useEffect(() => {
     if (!userId) {
@@ -57,6 +59,16 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
       await removeFavorite(userId, questionId);
     } catch (err) {
       console.error('Error removing favorite:', err);
+    }
+  };
+
+  const handleRevealAnswer = async (questionId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const result = await revealQuestionAnswer(questionId);
+      setRevealedAnswers((prev) => ({ ...prev, [questionId]: result }));
+    } catch (error) {
+      console.error('Could not reveal favorite answer:', error);
     }
   };
 
@@ -198,9 +210,15 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
                           {q.examName}
                         </span>
                       )}
-                      <span className="text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                        সঠিক উত্তর: ({q.correctAnswer}) {q.options[q.correctAnswer]}
-                      </span>
+                      {revealedAnswers[q.id] ? (
+                        <span className="text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
+                          সঠিক উত্তর: ({revealedAnswers[q.id].correctAnswer}) {q.options[revealedAnswers[q.id].correctAnswer]}
+                        </span>
+                      ) : (
+                        <button onClick={(event) => void handleRevealAnswer(q.id, event)} className="text-indigo-700 hover:text-indigo-900 font-semibold underline cursor-pointer">
+                          উত্তর দেখুন
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

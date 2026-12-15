@@ -51,7 +51,6 @@ export interface JobContextType {
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
   registerWithEmail: (email: string, pass: string, name: string) => Promise<void>;
-  directProfileLogin: (email: string, name: string) => void;
   logoutUser: () => Promise<void>;
   addJob: (job: Omit<Job, 'id' | 'createdAt' | 'applicantCount'>) => Promise<Job>;
   updateJob: (job: Job) => Promise<Job>;
@@ -64,8 +63,7 @@ export interface JobContextType {
   updateApplicationStatus: (applicationId: string, status: ApplicationStatus, notes?: string) => void;
   toggleSaveJob: (jobId: string) => void;
   setRole: (role: 'jobseeker' | 'admin') => void;
-  loginAdmin: (passcode: string) => boolean;
-  logoutAdmin: () => void;
+  logoutAdmin: () => Promise<void>;
   setFilters: React.Dispatch<React.SetStateAction<FilterState>>;
   resetFilters: () => void;
   setActiveTab: (tab: ActiveTab) => void;

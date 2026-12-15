@@ -14,13 +14,15 @@ import {
   ArrowLeft,
   ShieldAlert,
   Zap,
+  Printer,
 } from 'lucide-react';
 import {
   LiveModelTest,
   UserLiveModelTestSubmission,
 } from '../../../types/modelTest';
 import { QuizQuestionSnapshot, CorrectAnswer } from '../../../types/questionBank';
-import { submitLiveModelTest } from '../services/modelTestService';
+import { saveLiveModelTestAnswer, startLiveModelTest, submitLiveModelTest } from '../services/modelTestService';
+import { ModelTestPdfModal } from './pdf/ModelTestPdfModal';
 
 interface LiveModelTestPlayerProps {
   test: LiveModelTest;
@@ -48,16 +50,54 @@ export const LiveModelTestPlayer: React.FC<LiveModelTestPlayerProps> = ({
   const [markedIds, setMarkedIds] = useState<string[]>([]);
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isStarting, setIsStarting] = useState<boolean>(true);
+  const [startError, setStartError] = useState<string>('');
+  const [interactionError, setInteractionError] = useState<string>('');
+  const [submissionError, setSubmissionError] = useState<string>('');
+  const [savingQuestionId, setSavingQuestionId] = useState<string | null>(null);
   const [submissionResult, setSubmissionResult] = useState<UserLiveModelTestSubmission | null>(null);
+  const [isPdfModalOpen, setIsPdfModalOpen] = useState<boolean>(false);
 
   // Synchronized countdown timer
   const initialSeconds = test.durationMinutes * 60;
   const [timeRemaining, setTimeRemaining] = useState<number>(initialSeconds);
   const [secondsElapsed, setSecondsElapsed] = useState<number>(0);
 
+  useEffect(() => {
+    let active = true;
+    setIsStarting(true);
+    setStartError('');
+    startLiveModelTest(test, userName, userPhoto)
+      .then((result) => {
+        if (!active) return;
+        if (result.alreadyCompleted && result.submission) {
+          setSubmissionResult(result.submission);
+          setIsStarting(false);
+          return;
+        }
+        if (!result.startedAt || !result.endsAt) throw new Error('The server did not confirm the test start.');
+        const duration = (result.durationMinutes || test.durationMinutes) * 60;
+        const deadline = Math.min(result.endsAt.toMillis(), result.startedAt.toMillis() + duration * 1000);
+        const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        setTimeRemaining(Math.max(1, remaining));
+        setSecondsElapsed(Math.max(0, duration - remaining));
+        setUserAnswers(Object.fromEntries(Object.entries(result.answers || {}).map(([id, answer]) => [id, {
+          selectedAnswer: answer as CorrectAnswer,
+          timeSpentSeconds: 0,
+        }])));
+        setIsStarting(false);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setStartError(error instanceof Error ? error.message : 'পরীক্ষা শুরু করা যায়নি।');
+        setIsStarting(false);
+      });
+    return () => { active = false; };
+  }, [test.id, userId]);
+
   // Timer effect
   useEffect(() => {
-    if (submissionResult || isSubmitting) return;
+    if (isStarting || submissionResult || isSubmitting || timeRemaining <= 0) return;
 
     const timer = setInterval(() => {
       setTimeRemaining((prev) => {
@@ -72,7 +112,7 @@ export const LiveModelTestPlayer: React.FC<LiveModelTestPlayerProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [submissionResult, isSubmitting]);
+  }, [isStarting, submissionResult, isSubmitting, timeRemaining]);
 
   // Auto-submit when time expires
   const handleAutoSubmit = async () => {
@@ -88,61 +128,36 @@ export const LiveModelTestPlayer: React.FC<LiveModelTestPlayerProps> = ({
         test,
         userId,
         userName,
-        userPhoto,
-        userAnswers,
-        secondsElapsed,
-        questions
+        userPhoto
       );
       setSubmissionResult(result);
+      setInteractionError('');
+      setSubmissionError('');
       setShowSubmitModal(false);
     } catch (err) {
       console.warn('Notice submitting model test:', err);
-      // Construct local fallback result so the student never loses exam progress
-      let correctCount = 0;
-      let wrongCount = 0;
-      for (const q of questions) {
-        const ans = userAnswers[q.id]?.selectedAnswer;
-        if (ans) {
-          if (ans === q.correctAnswer) correctCount++;
-          else wrongCount++;
-        }
-      }
-      const rawScore = correctCount - wrongCount * (test.negativeMarking || 0);
-      const finalScore = parseFloat(Math.max(0, rawScore).toFixed(2));
-      const fallbackResult: UserLiveModelTestSubmission = {
-        id: userId,
-        modelTestId: test.id,
-        userId,
-        userName,
-        userPhoto,
-        answers: {},
-        score: finalScore,
-        totalQuestions: questions.length,
-        correctAnswers: correctCount,
-        wrongAnswers: wrongCount,
-        skippedAnswers: questions.length - (correctCount + wrongCount),
-        percentage: Math.round((correctCount / (questions.length || 1)) * 100),
-        timeTakenSeconds: secondsElapsed,
-        isPassed: finalScore >= (test.passMarks || 0),
-        status: 'completed',
-        startedAt: test.startsAt,
-        completedAt: test.startsAt,
-      };
-      setSubmissionResult(fallbackResult);
-      setShowSubmitModal(false);
+      setSubmissionError(err instanceof Error ? err.message : 'সাবমিশন সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleSelectOption = (qId: string, opt: CorrectAnswer) => {
-    setUserAnswers((prev) => ({
-      ...prev,
-      [qId]: {
-        selectedAnswer: prev[qId]?.selectedAnswer === opt ? null : opt,
-        timeSpentSeconds: (prev[qId]?.timeSpentSeconds || 0) + 1,
-      },
-    }));
+  const handleSelectOption = async (qId: string, opt: CorrectAnswer) => {
+    if (isStarting || isSubmitting || timeRemaining <= 0 || savingQuestionId) return;
+    const selectedAnswer = userAnswers[qId]?.selectedAnswer === opt ? null : opt;
+    setSavingQuestionId(qId);
+    try {
+      await saveLiveModelTestAnswer(test.id, qId, selectedAnswer);
+      setUserAnswers((prev) => ({
+        ...prev,
+        [qId]: { selectedAnswer, timeSpentSeconds: (prev[qId]?.timeSpentSeconds || 0) + 1 },
+      }));
+      setInteractionError('');
+    } catch (error) {
+      setInteractionError(error instanceof Error ? error.message : 'উত্তরটি সংরক্ষণ করা যায়নি। আবার নির্বাচন করুন।');
+    } finally {
+      setSavingQuestionId(null);
+    }
   };
 
   const toggleMark = (qId: string) => {
@@ -218,6 +233,13 @@ export const LiveModelTestPlayer: React.FC<LiveModelTestPlayerProps> = ({
                 <span>জাতীয় মেধা তালিকা ও র‍্যাংকিং দেখুন</span>
               </button>
               <button
+                onClick={() => setIsPdfModalOpen(true)}
+                className="py-3 px-4 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Printer className="w-4 h-4 text-amber-600" />
+                <span>প্রশ্নপত্র ও ওএমআর শিট ডাউনলোড (PDF)</span>
+              </button>
+              <button
                 onClick={onExit}
                 className="py-3 px-5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer"
               >
@@ -230,11 +252,19 @@ export const LiveModelTestPlayer: React.FC<LiveModelTestPlayerProps> = ({
     );
   }
 
+  if (isStarting) {
+    return <div className="max-w-xl mx-auto py-16 px-4 text-center text-slate-600"><Loader2 className="w-7 h-7 animate-spin mx-auto mb-3" />পরীক্ষা নিরাপদভাবে শুরু হচ্ছে…</div>;
+  }
+
+  if (startError) {
+    return <div className="max-w-xl mx-auto py-12 px-4 text-center space-y-4"><p className="text-rose-700 font-semibold">{startError}</p><button onClick={onExit} className="px-4 py-2 rounded-xl bg-slate-900 text-white">ফিরে যান</button></div>;
+  }
+
   const currentQ = questions[currentIndex];
   const isMarked = currentQ && markedIds.includes(currentQ.id);
   const currentSelection = currentQ ? userAnswers[currentQ.id]?.selectedAnswer : null;
   const answeredCount = Object.values(userAnswers).filter(
-    (a) => (a as { selectedAnswer: CorrectAnswer | null })?.selectedAnswer !== null
+    (a) => Boolean((a as { selectedAnswer: CorrectAnswer | null })?.selectedAnswer)
   ).length;
 
   return (
@@ -264,13 +294,25 @@ export const LiveModelTestPlayer: React.FC<LiveModelTestPlayerProps> = ({
 
           <button
             onClick={() => setShowSubmitModal(true)}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+            disabled={isSubmitting || Boolean(savingQuestionId)}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors disabled:opacity-60"
           >
             <Send className="w-3.5 h-3.5" />
             <span>সাবমিট</span>
           </button>
         </div>
       </div>
+
+      {(interactionError || submissionError) && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{interactionError || submissionError}</span>
+          {submissionError && (
+            <button onClick={() => void executeSubmission()} disabled={isSubmitting} className="font-bold underline disabled:opacity-60">
+              আবার সাবমিট করুন
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Question Palette Strip */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs overflow-x-auto">
@@ -336,8 +378,9 @@ export const LiveModelTestPlayer: React.FC<LiveModelTestPlayerProps> = ({
               return (
                 <button
                   key={optKey}
-                  onClick={() => handleSelectOption(currentQ.id, optKey)}
-                  className={`p-4 rounded-2xl border text-left text-xs sm:text-sm font-medium transition-all flex items-center gap-3 cursor-pointer ${
+                  onClick={() => void handleSelectOption(currentQ.id, optKey)}
+                  disabled={Boolean(savingQuestionId) || isSubmitting || timeRemaining <= 0}
+                  className={`p-4 rounded-2xl border text-left text-xs sm:text-sm font-medium transition-all flex items-center gap-3 cursor-pointer disabled:opacity-60 ${
                     isSelected
                       ? 'bg-indigo-50 border-indigo-500 text-indigo-950 font-bold shadow-xs'
                       : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200 text-slate-800'
@@ -403,7 +446,7 @@ export const LiveModelTestPlayer: React.FC<LiveModelTestPlayerProps> = ({
               </button>
               <button
                 onClick={executeSubmission}
-                disabled={isSubmitting}
+                disabled={isSubmitting || Boolean(savingQuestionId)}
                 className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
               >
                 {isSubmitting ? (
@@ -416,6 +459,14 @@ export const LiveModelTestPlayer: React.FC<LiveModelTestPlayerProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {/* PDF & OMR Modal */}
+      {isPdfModalOpen && (
+        <ModelTestPdfModal
+          test={test}
+          isOpen={isPdfModalOpen}
+          onClose={() => setIsPdfModalOpen(false)}
+        />
       )}
     </div>
   );

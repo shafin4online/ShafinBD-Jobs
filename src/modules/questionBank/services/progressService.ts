@@ -5,7 +5,7 @@ import {
   increment,
   Timestamp,
 } from 'firebase/firestore';
-import { db } from '../../../lib/firebase';
+import { auth, db } from '../../../lib/firebase';
 import {
   QuestionBankQuestion,
   QuestionProgress,
@@ -65,55 +65,40 @@ export const saveAnswer = async (
   userId: string,
   question: QuestionBankQuestion,
   selectedAnswer: CorrectAnswer
-): Promise<{ isCorrect: boolean }> => {
-  if (!userId || !question.id) return { isCorrect: false };
-  const progressDoc = doc(db, 'users', userId, 'questionProgress', question.id);
-  const statsDoc = doc(db, 'users', userId, 'progressStats', question.subjectId);
-  const now = Timestamp.now();
-  const isCorrect = selectedAnswer === question.correctAnswer;
-
-  await runTransaction(db, async (transaction) => {
-    const progressSnap = await transaction.get(progressDoc);
-    const alreadyAnswered = progressSnap.exists() && progressSnap.data()?.answered;
-    const previouslyCorrect = progressSnap.exists() && progressSnap.data()?.isCorrect;
-
-    transaction.set(
-      progressDoc,
-      {
-        questionId: question.id,
-        subjectId: question.subjectId,
-        topicId: question.topicId,
-        subtopicId: question.subtopicId,
-        viewed: true,
-        answered: true,
-        selectedAnswer,
-        isCorrect,
-        answeredAt: now,
-        lastViewedAt: now,
-      },
-      { merge: true }
-    );
-
-    // Update aggregated stats document
-    const statsUpdate: Record<string, unknown> = {
-      subjectId: question.subjectId,
-      updatedAt: now,
-    };
-
-    if (!alreadyAnswered) {
-      statsUpdate.answeredCount = increment(1);
-      if (isCorrect) {
-        statsUpdate.correctCount = increment(1);
-      }
-    } else if (previouslyCorrect !== isCorrect) {
-      // User changed from wrong to correct or vice versa
-      statsUpdate.correctCount = increment(isCorrect ? 1 : -1);
-    }
-
-    transaction.set(statsDoc, statsUpdate, { merge: true });
+): Promise<{ isCorrect: boolean; correctAnswer: CorrectAnswer; explanation: string }> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.uid !== userId || !question.id) {
+    throw new Error('Sign in to check and review practice answers.');
+  }
+  const response = await fetch('/api/question-bank/practice-check', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await currentUser.getIdToken()}`,
+    },
+    body: JSON.stringify({ action: 'check', questionId: question.id, selectedAnswer }),
   });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) throw new Error(data.error || 'Could not check the selected answer.');
+  return data;
+};
 
-  return { isCorrect };
+export const revealQuestionAnswer = async (
+  questionId: string
+): Promise<{ correctAnswer: CorrectAnswer; explanation: string }> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('Sign in to reveal practice answers.');
+  const response = await fetch('/api/question-bank/practice-check', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await currentUser.getIdToken()}`,
+    },
+    body: JSON.stringify({ action: 'reveal', questionId }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) throw new Error(data.error || 'Could not reveal the answer.');
+  return data;
 };
 
 /**

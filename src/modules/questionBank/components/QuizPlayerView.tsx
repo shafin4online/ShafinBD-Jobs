@@ -154,7 +154,7 @@ export const QuizPlayerView: React.FC<QuizPlayerViewProps> = ({
   };
 
   // Submit Logic
-  const executeSubmit = async (isAutoTimedOut = false) => {
+  const executeSubmit = async () => {
     if (!userId) {
       if (onOpenAuthModal) onOpenAuthModal();
       return;
@@ -165,12 +165,9 @@ export const QuizPlayerView: React.FC<QuizPlayerViewProps> = ({
       const res = await submitQuizAttemptWithAnswers({
         userId,
         attemptId: initialAttempt.id,
-        questions,
         userAnswers,
         markedQuestionIds,
         timeTakenSeconds: secondsElapsed,
-        negativeMarkingPerWrong: config.negativeMarkingPerWrong ?? 0,
-        status: isAutoTimedOut ? 'timed-out' : 'completed',
       });
 
       if (timerRef.current) clearInterval(timerRef.current);
@@ -185,7 +182,7 @@ export const QuizPlayerView: React.FC<QuizPlayerViewProps> = ({
   };
 
   const handleAutoSubmit = () => {
-    executeSubmit(true);
+    executeSubmit();
   };
 
   const handleAbandon = async () => {
@@ -649,7 +646,7 @@ export const QuizPlayerView: React.FC<QuizPlayerViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => executeSubmit(false)}
+                onClick={executeSubmit}
                 disabled={isSubmitting}
                 className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-sm font-bold shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
               >

@@ -14,12 +14,15 @@ import {
   ShieldAlert,
   Flame,
   Search,
+  Printer,
+  FileDown,
 } from 'lucide-react';
 import {
   LiveModelTest,
   ModelTestCategory,
   ModelTestStatus,
 } from '../../../types/modelTest';
+import { ModelTestPdfModal } from './pdf/ModelTestPdfModal';
 
 interface ModelTestListViewProps {
   modelTests: LiveModelTest[];
@@ -39,6 +42,7 @@ export const ModelTestListView: React.FC<ModelTestListViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | ModelTestStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [pdfModalTest, setPdfModalTest] = useState<LiveModelTest | null>(null);
 
   // Live count
   const liveCount = useMemo(
@@ -267,7 +271,7 @@ export const ModelTestListView: React.FC<ModelTestListViewProps> = ({
                 </div>
 
                 {/* Footer Action */}
-                <div className="p-4 pt-0">
+                <div className="p-4 pt-0 space-y-2">
                   {isLive && (
                     <button
                       onClick={() => onSelectTest(test)}
@@ -306,11 +310,29 @@ export const ModelTestListView: React.FC<ModelTestListViewProps> = ({
                       </button>
                     </div>
                   )}
+
+                  {/* PDF & OMR Sheet Download Button */}
+                  <button
+                    onClick={() => setPdfModalTest(test)}
+                    className="w-full py-2 px-3 bg-slate-50 hover:bg-amber-50 hover:border-amber-200 hover:text-amber-900 text-slate-600 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-slate-200"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-amber-600" />
+                    <span>প্রশ্নপত্র ও ওএমআর শিট ডাউনলোড (PDF)</span>
+                  </button>
                 </div>
               </div>
             );
           })}
         </div>
+      )}
+
+      {/* Model Test PDF & OMR Modal */}
+      {pdfModalTest && (
+        <ModelTestPdfModal
+          test={pdfModalTest}
+          isOpen={!!pdfModalTest}
+          onClose={() => setPdfModalTest(null)}
+        />
       )}
     </div>
   );

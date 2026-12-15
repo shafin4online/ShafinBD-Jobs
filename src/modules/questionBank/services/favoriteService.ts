@@ -105,20 +105,15 @@ export const getUserFavoriteQuestions = async (
   try {
     const favs = await getUserFavorites(userId, limitCount);
     if (favs.length === 0) return [];
-
-    const questionPromises = favs.map(async (fav) => {
-      const qDoc = await getDoc(doc(db, 'questions', fav.questionId));
-      if (qDoc.exists()) {
-        const qData = qDoc.data() as QuestionBankQuestion;
-        if (qData.isActive !== false) {
-          return { id: qDoc.id, ...qData } as QuestionBankQuestion;
-        }
-      }
-      return null;
-    });
-
-    const results = await Promise.all(questionPromises);
-    return results.filter((q): q is QuestionBankQuestion => q !== null);
+    const questions: QuestionBankQuestion[] = [];
+    for (let index = 0; index < favs.length; index += 100) {
+      const ids = favs.slice(index, index + 100).map((favorite) => favorite.questionId);
+      const response = await fetch(`/api/question-bank/questions?${new URLSearchParams({ ids: ids.join(',') })}`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not load favorite questions.');
+      questions.push(...((data.questions || []) as QuestionBankQuestion[]));
+    }
+    return questions.filter((question) => question.isActive !== false);
   } catch (error) {
     console.error('Error fetching user favorite questions:', error);
     return [];

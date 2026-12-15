@@ -1,39 +1,6 @@
-import { getApps, initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-
-// Initialize Firebase Admin if not already initialized
-if (!getApps().length) {
-  const projectId = process.env.FIREBASE_PROJECT_ID || 'shafinbdjobs';
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-  let privateKey = process.env.FIREBASE_PRIVATE_KEY;
-
-  if (privateKey) {
-    privateKey = privateKey.replace(/\\n/g, '\n');
-  }
-
-  if (clientEmail && privateKey) {
-    try {
-      initializeApp({
-        credential: cert({
-          projectId,
-          clientEmail,
-          privateKey,
-        }),
-      });
-      console.log('🚀 Firebase Admin initialized in quiz-submit handler');
-    } catch (err) {
-      console.error('Firebase Admin init error in quiz-submit:', err);
-    }
-  } else {
-    try {
-      // In Google Cloud Run environments, default application credentials work automatically
-      initializeApp({ projectId });
-      console.log('🚀 Firebase Admin initialized with default project credentials');
-    } catch (err) {
-      console.warn('Firebase Admin default init failed:', err);
-    }
-  }
-}
+import { getFirebaseAdminApp, verifyFirebaseRequest } from './_lib/firebaseAdmin';
+import { resolveAnswerKey } from './_lib/questionBank';
 
 /**
  * Server-Authoritative Quiz Submit Handler
@@ -50,14 +17,16 @@ export default async function quizSubmitHandler(req: any, res: any) {
   }
 
   try {
-    const { userId, attemptId, answers = {}, markedQuestionIds = [], durationSeconds = 0 } = req.body || {};
+    const decodedUser = await verifyFirebaseRequest(req);
+    getFirebaseAdminApp();
+    const { userId: requestedUserId, attemptId, answers: submittedAnswers = {}, markedQuestionIds: submittedMarkedIds = [], durationSeconds = 0 } = req.body || {};
+    const userId = decodedUser.uid;
 
-    if (!userId || !attemptId) {
+    if (!requestedUserId || !attemptId) {
       return res.status(400).json({ error: 'userId and attemptId are required' });
     }
-
-    if (!getApps().length) {
-      return res.status(503).json({ error: 'Server evaluation service temporarily unavailable' });
+    if (String(requestedUserId) !== userId) {
+      return res.status(403).json({ error: 'The quiz attempt belongs to another account.' });
     }
 
     const db = getFirestore();
@@ -69,6 +38,9 @@ export default async function quizSubmitHandler(req: any, res: any) {
     }
 
     const attemptData: any = attemptSnap.data();
+    if (attemptData.userId !== userId) {
+      return res.status(403).json({ error: 'The quiz attempt belongs to another account.' });
+    }
 
     // 2. Fetch Snapshotted Questions from Subcollection
     const questionsSubcoll = attemptRef.collection('questions');
@@ -101,6 +73,39 @@ export default async function quizSubmitHandler(req: any, res: any) {
         percentage: attemptData.percentage || 0,
       });
     }
+    if (attemptData.status !== 'in-progress') {
+      return res.status(409).json({ error: 'This quiz attempt is no longer in progress.' });
+    }
+
+    const questionIds = new Set(questionSnapshots.map((question) => String(question.id)));
+    if (!submittedAnswers || typeof submittedAnswers !== 'object' || Array.isArray(submittedAnswers) || !Array.isArray(submittedMarkedIds)) {
+      return res.status(400).json({ error: 'Answers or marked question list is invalid.' });
+    }
+    const answers: Record<string, { selectedAnswer: string | null; timeSpentSeconds: number }> = {};
+    for (const [questionId, rawAnswer] of Object.entries(submittedAnswers as Record<string, any>)) {
+      if (!questionIds.has(questionId) || !rawAnswer || typeof rawAnswer !== 'object') {
+        return res.status(400).json({ error: 'Answer contains an unknown question.' });
+      }
+      const selectedAnswer = rawAnswer.selectedAnswer === null || rawAnswer.selectedAnswer === undefined
+        ? null
+        : String(rawAnswer.selectedAnswer);
+      if (selectedAnswer !== null && !['A', 'B', 'C', 'D'].includes(selectedAnswer)) {
+        return res.status(400).json({ error: 'Selected answer must be A, B, C, D, or blank.' });
+      }
+      const timeSpentSeconds = Number(rawAnswer.timeSpentSeconds || 0);
+      if (!Number.isFinite(timeSpentSeconds) || timeSpentSeconds < 0) {
+        return res.status(400).json({ error: 'Question time must be a non-negative number.' });
+      }
+      answers[questionId] = { selectedAnswer, timeSpentSeconds: Math.min(Math.floor(timeSpentSeconds), 86400) };
+    }
+    const markedQuestionIds = [...new Set(submittedMarkedIds.map(String))];
+    if (markedQuestionIds.length > questionIds.size || markedQuestionIds.some((id) => !questionIds.has(id))) {
+      return res.status(400).json({ error: 'Marked question list contains an unknown question.' });
+    }
+    const requestedDuration = Number(durationSeconds);
+    if (!Number.isFinite(requestedDuration) || requestedDuration < 0) {
+      return res.status(400).json({ error: 'Quiz duration must be a non-negative number.' });
+    }
 
     // 3. Server Timer & Deadline Verification
     const serverNow = Date.now();
@@ -121,7 +126,7 @@ export default async function quizSubmitHandler(req: any, res: any) {
 
     const actualTimeTakenSeconds = timeLimitSeconds > 0
       ? Math.min(timeLimitSeconds, Math.floor((serverNow - startedAtMs) / 1000))
-      : Math.max(0, durationSeconds);
+      : Math.min(86400, Math.floor(requestedDuration));
 
     // 4. Server-Authoritative Score & Accuracy Calculation
     const negativeMarkingPerWrong = attemptData.negativeMarkingPerWrong || 0;
@@ -144,22 +149,30 @@ export default async function quizSubmitHandler(req: any, res: any) {
       const selectedAnswer = userAnsObj?.selectedAnswer || null;
       const timeSpent = userAnsObj?.timeSpentSeconds || 0;
 
-      // Authoritative Answer Lookup (Hardened against client inspection during active quiz)
-      let trueCorrectAnswer = q.correctAnswer;
-      let trueExplanation = q.explanation || '';
-
-      if (!trueCorrectAnswer) {
-        try {
-          const masterQDoc = await db.collection('questions').doc(q.id).get();
-          if (masterQDoc.exists) {
-            const masterData = masterQDoc.data();
-            trueCorrectAnswer = masterData?.correctAnswer || null;
-            trueExplanation = masterData?.explanation || '';
-          }
-        } catch (fetchErr) {
-          console.warn(`Could not fetch master question ${q.id}:`, fetchErr);
+      // Always score from the trusted master document. Never trust answer keys
+      // copied into a client-created quiz snapshot.
+      let masterData: any;
+      let privateAnswerData: any;
+      try {
+        const [masterQDoc, answerKeyDoc] = await Promise.all([
+          db.collection('questions').doc(q.id).get(),
+          db.collection('questionAnswerKeys').doc(q.id).get(),
+        ]);
+        if (!masterQDoc.exists) {
+          return res.status(409).json({ error: 'A quiz question is missing its trusted source record. Rebuild the question bank and retry.' });
         }
+        masterData = masterQDoc.data();
+        privateAnswerData = answerKeyDoc.exists ? answerKeyDoc.data() : undefined;
+      } catch (fetchErr) {
+        console.warn('Could not fetch a trusted quiz question record:', fetchErr);
+        return res.status(503).json({ error: 'Trusted quiz answer data is temporarily unavailable.' });
       }
+      const trustedAnswer = resolveAnswerKey(privateAnswerData, masterData);
+      if (!trustedAnswer) {
+        return res.status(409).json({ error: 'A quiz question has no valid trusted answer key. Correct the question record before retrying.' });
+      }
+      const trueCorrectAnswer = trustedAnswer.correctAnswer;
+      const trueExplanation = trustedAnswer.explanation;
 
       let isCorrect = false;
       if (selectedAnswer && trueCorrectAnswer) {
@@ -229,8 +242,24 @@ export default async function quizSubmitHandler(req: any, res: any) {
       ? Math.round((correctCount / questionSnapshots.length) * 100)
       : 0;
 
-    // 6. Atomic Batch Update
-    const batch = db.batch();
+    // Commit the attempt state and all aggregate writes atomically so concurrent
+    // submissions can only apply score/progress counters once.
+    let alreadySubmittedData: any = null;
+    await db.runTransaction(async (transaction) => {
+      const latestAttemptSnap = await transaction.get(attemptRef);
+      if (!latestAttemptSnap.exists) {
+        throw Object.assign(new Error('Quiz attempt not found.'), { statusCode: 404 });
+      }
+      const latestAttemptData: any = latestAttemptSnap.data();
+      if (latestAttemptData.status === 'completed' || latestAttemptData.status === 'timed-out') {
+        alreadySubmittedData = latestAttemptData;
+        return;
+      }
+      if (latestAttemptData.status !== 'in-progress') {
+        throw Object.assign(new Error('This quiz attempt is no longer in progress.'), { statusCode: 409 });
+      }
+
+      const batch: any = transaction;
     const completedAtTimestamp = FieldValue.serverTimestamp();
 
     // 6a. Update Quiz Attempt
@@ -422,7 +451,21 @@ export default async function quizSubmitHandler(req: any, res: any) {
       { merge: true }
     );
 
-    await batch.commit();
+    });
+
+    if (alreadySubmittedData) {
+      return res.json({
+        success: true,
+        isIdempotent: true,
+        attempt: { id: attemptId, ...alreadySubmittedData },
+        questions: evaluatedSnapshots,
+        correctAnswers: alreadySubmittedData.correctAnswers || 0,
+        wrongAnswers: alreadySubmittedData.wrongAnswers || 0,
+        skippedAnswers: alreadySubmittedData.skippedAnswers || 0,
+        score: alreadySubmittedData.score || 0,
+        percentage: alreadySubmittedData.percentage || 0,
+      });
+    }
 
     // Fetch updated attempt document to return clean representation
     const updatedAttemptSnap = await attemptRef.get();
@@ -440,6 +483,9 @@ export default async function quizSubmitHandler(req: any, res: any) {
     });
   } catch (error: any) {
     console.error('Server Quiz Evaluation Error:', error);
-    return res.status(500).json({ error: error.message || 'Internal Server Error' });
+    const statusCode = Number(error?.statusCode) || 500;
+    return res.status(statusCode).json({
+      error: statusCode >= 500 ? 'Server evaluation service temporarily unavailable.' : error.message,
+    });
   }
 }

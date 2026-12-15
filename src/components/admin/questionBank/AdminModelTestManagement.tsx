@@ -21,6 +21,7 @@ import {
   ChevronRight,
   HelpCircle,
   BarChart2,
+  Printer,
 } from 'lucide-react';
 import {
   LiveModelTest,
@@ -40,6 +41,7 @@ import {
 } from '../../../modules/questionBank/services/modelTestService';
 import { getQuestions } from '../../../modules/questionBank/services/questionService';
 import { getSubjects } from '../../../modules/questionBank/services/subjectService';
+import { ModelTestPdfModal } from '../../../modules/questionBank/components/pdf/ModelTestPdfModal';
 
 export const AdminModelTestManagement: React.FC = () => {
   const [modelTests, setModelTests] = useState<LiveModelTest[]>([]);
@@ -55,6 +57,7 @@ export const AdminModelTestManagement: React.FC = () => {
   const [inspectLeaderboardTest, setInspectLeaderboardTest] = useState<LiveModelTest | null>(null);
   const [leaderboardEntries, setLeaderboardEntries] = useState<ModelTestLeaderboardEntry[]>([]);
   const [isLoadingLeaderboard, setIsLoadingLeaderboard] = useState(false);
+  const [pdfModalTest, setPdfModalTest] = useState<LiveModelTest | null>(null);
 
   // Form State
   const [formTitle, setFormTitle] = useState('');
@@ -86,7 +89,7 @@ export const AdminModelTestManagement: React.FC = () => {
   const loadTests = async () => {
     setIsLoading(true);
     try {
-      const tests = await getModelTests(selectedCategory);
+      const tests = await getModelTests(selectedCategory, true);
       setModelTests(tests);
     } catch {
       // fallback
@@ -99,7 +102,7 @@ export const AdminModelTestManagement: React.FC = () => {
     try {
       const [subs, qRes] = await Promise.all([
         getSubjects(false),
-        getQuestions({ limitCount: 150, onlyActive: true }),
+        getQuestions({ limitCount: 150, onlyActive: true, includeAnswers: true }),
       ]);
       setAvailableSubjects(subs);
       setAllAvailableQuestions(qRes.questions);
@@ -504,13 +507,24 @@ export const AdminModelTestManagement: React.FC = () => {
 
                 {/* Card Footer Actions */}
                 <div className="pt-4 border-t border-slate-100 mt-3 flex items-center justify-between gap-2">
-                  <button
-                    onClick={() => handleOpenLeaderboard(t)}
-                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                    <span>মেধা তালিকা</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleOpenLeaderboard(t)}
+                      className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                      <span>মেধা তালিকা</span>
+                    </button>
+
+                    <button
+                      onClick={() => setPdfModalTest(t)}
+                      className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                      title="প্রশ্নপত্র ও ওএমআর শিট ডাউনলোড"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-amber-600" />
+                      <span>PDF ও ওএমআর</span>
+                    </button>
+                  </div>
 
                   <div className="flex items-center gap-1.5">
                     <button
@@ -906,6 +920,15 @@ export const AdminModelTestManagement: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Model Test PDF & OMR Modal */}
+      {pdfModalTest && (
+        <ModelTestPdfModal
+          test={pdfModalTest}
+          isOpen={!!pdfModalTest}
+          onClose={() => setPdfModalTest(null)}
+        />
       )}
     </div>
   );

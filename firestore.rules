@@ -14,11 +14,7 @@ service cloud.firestore {
 
     // Helper function to check if user is an admin
     function isAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.email.lower() == 'shafinbd4u@gmail.com' ||
-        request.auth.token.email.lower() == 'admin@shafinbd.com' ||
-        request.auth.token.admin == true
-      );
+      return isAuthenticated() && request.auth.token.admin == true;
     }
 
     // Question Bank: Subjects
@@ -41,36 +37,66 @@ service cloud.firestore {
 
     // Question Bank: Questions
     match /questions/{questionId} {
-      allow read: if resource.data.isActive == true || isAdmin();
-      allow write: if isAdmin();
+      // All question reads and writes go through server handlers. Firestore
+      // rules cannot redact answer fields from legacy question documents.
+      allow read, write: if false;
+    }
+
+    // Private answer keys are accessible only to the Admin SDK on the server.
+    match /questionAnswerKeys/{questionId} {
+      allow read, write: if false;
     }
 
     // Question Bank: Import Logs
     match /questionImports/{importId} {
       allow read, write: if isAdmin();
+
+      match /errors/{errorId} {
+        allow read, write: if isAdmin();
+      }
+
+      match /chunks/{chunkId} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+
+      match /chunkFailures/{chunkId} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
     }
 
     // Phase 5: Scheduled Live Model Tests & Leaderboard
     match /modelTests/{testId} {
-      allow read: if true;
+      // Model-test documents are served through a projection that strips answer keys.
+      allow read: if false;
       allow write: if isAdmin();
 
       // Questions snapshot inside Model Test
       match /questions/{questionId} {
-        allow read: if true;
-        allow write: if isAdmin();
+        allow read, write: if false;
+      }
+
+      // Private, server-only immutable answer keys for scheduled tests.
+      match /answerKeys/{questionId} {
+        allow read, write: if false;
       }
 
       // Leaderboard / Merit List
       match /leaderboard/{userId} {
         allow read: if true;
-        allow write: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
       }
 
       // Submissions
       match /submissions/{userId} {
         allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
-        allow write: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+
+        match /answers/{questionId} {
+          allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+          allow write: if false;
+        }
       }
     }
 
@@ -94,13 +120,60 @@ service cloud.firestore {
         allow read, write: if isOwner(userId);
       }
 
+      // Server-owned active scheduled-test markers prevent answer-key reveal during an attempt.
+      match /activeModelTests/{testId} {
+        allow read, write: if false;
+      }
+
       // Student Quiz Attempts & Test History
       match /quizAttempts/{attemptId} {
-        allow read, write: if isOwner(userId);
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          request.resource.data.userId == userId &&
+          request.resource.data.status == 'in-progress' &&
+          request.resource.data.startedAt == request.time &&
+          request.resource.data.correctAnswers == 0 &&
+          request.resource.data.wrongAnswers == 0 &&
+          request.resource.data.skippedAnswers == 0 &&
+          request.resource.data.score == 0 &&
+          request.resource.data.percentage == 0 &&
+          request.resource.data.mode in ['subject', 'topic', 'mixed', 'bcs-mock', 'smart-revision', 'favorites', 'wrong', 'unanswered'] &&
+          request.resource.data.totalQuestions is number &&
+          request.resource.data.totalQuestions > 0 &&
+          request.resource.data.totalQuestions <= 100 &&
+          request.resource.data.questionIds is list &&
+          request.resource.data.questionIds.size() == request.resource.data.totalQuestions &&
+          request.resource.data.answers is map &&
+          request.resource.data.answers.size() == 0 &&
+          request.resource.data.markedQuestionIds is list &&
+          request.resource.data.markedQuestionIds.size() == 0 &&
+          request.resource.data.durationSeconds is number &&
+          request.resource.data.durationSeconds >= 0 &&
+          request.resource.data.durationSeconds <= 86400 &&
+          request.resource.data.negativeMarkingPerWrong in [0, 0.25, 0.5];
+        allow update: if isOwner(userId) && resource.data.status == 'in-progress' && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answers', 'markedQuestionIds']) ||
+          (
+            request.resource.data.status == 'abandoned' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'timeTakenSeconds', 'completedAt']) &&
+            request.resource.data.timeTakenSeconds is number &&
+            request.resource.data.timeTakenSeconds >= 0 &&
+            (resource.data.durationSeconds == 0 || request.resource.data.timeTakenSeconds <= resource.data.durationSeconds) &&
+            request.resource.data.completedAt == request.time
+          )
+        );
+        allow delete: if false;
 
         // Immutably snapshotted questions subcollection
         match /questions/{questionId} {
-          allow read, write: if isOwner(userId);
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) &&
+            getAfter(/databases/$(database)/documents/users/$(userId)/quizAttempts/$(attemptId)).data.status == 'in-progress' &&
+            questionId in getAfter(/databases/$(database)/documents/users/$(userId)/quizAttempts/$(attemptId)).data.questionIds &&
+            request.resource.data.id == questionId &&
+            request.resource.data.correctAnswer == '' &&
+            request.resource.data.explanation == '';
+          allow update, delete: if false;
         }
       }
 

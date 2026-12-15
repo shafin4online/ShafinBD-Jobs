@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useJobContext, ADMIN_EMAILS } from '../context/JobContext';
+import { useJobContext } from '../context/JobContext';
 import { Menu, Search, Bookmark, Globe, User, LogOut, Settings, Sun, Moon, ChevronDown, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { t } from '../translations';
 import { APP_LOGO_URL } from '../constants';
@@ -31,8 +31,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onToggleSidebar, onOpenMob
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const userEmail = authUser?.email ? authUser.email.trim().toLowerCase() : '';
-  const isUserAdmin = !!userEmail && ADMIN_EMAILS.some((e) => e.trim().toLowerCase() === userEmail);
+  const isUserAdmin = isAdminLoggedIn;
 
   const savedJobsCount = profile?.savedJobs?.length || 0;
 

@@ -11,24 +11,27 @@
     "start": "node dist/server.cjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test src/modules/questionBank/utils/csvQuestionParser.test.ts api/_lib/questionBank.test.ts api/_lib/authorization.test.ts api/_lib/importLogic.test.ts scripts/migrationBackup.test.ts tests/express5Routing.test.mjs",
+    "test:firestore-rules": "npx --yes firebase-tools@15.37.0 emulators:exec --project demo-shafinbdjobs --only firestore \"node --test tests/firestore.rules.test.mjs\""
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.1.14",
     "@vitejs/plugin-react": "^5.0.4",
     "dotenv": "^17.2.3",
-    "express": "^4.21.2",
-    "firebase": "^12.17.0",
-    "firebase-admin": "^14.2.0",
+    "express": "^5.3.0",
+    "firebase": "^12.19.0",
+    "firebase-admin": "^14.5.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "vite": "^6.2.3"
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
-    "@types/express": "^4.17.21",
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "@types/express": "^5.0.6",
     "@types/node": "^22.14.0",
     "archiver": "^8.0.0",
     "autoprefixer": "^10.4.21",
@@ -36,6 +39,6 @@
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
-    "vite": "^6.2.3"
+    "vite": "^6.4.6"
   }
 }

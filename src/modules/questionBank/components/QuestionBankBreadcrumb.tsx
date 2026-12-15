@@ -3,13 +3,14 @@ import { ChevronRight, Home, BookOpen, Layers, HelpCircle, Bookmark, Award, BarC
 import { QuestionBankSubject, QuestionBankTopic } from '../../../types/questionBank';
 
 interface BreadcrumbProps {
-  currentView: 'subjects' | 'topics' | 'practice' | 'favorites' | 'quiz' | 'analytics' | 'modelTests' | 'modelTestPlayer' | 'modelTestLeaderboard';
+  currentView: 'subjects' | 'topics' | 'practice' | 'favorites' | 'quiz' | 'analytics' | 'modelTests' | 'modelTestPlayer' | 'modelTestLeaderboard' | 'jobSolutions';
   selectedSubject: QuestionBankSubject | null;
   selectedTopic: QuestionBankTopic | null;
   onNavigateHome: () => void;
   onNavigateSubjects: () => void;
   onNavigateTopics: () => void;
   onNavigateModelTests?: () => void;
+  onNavigateJobSolutions?: () => void;
 }
 
 export const QuestionBankBreadcrumb: React.FC<BreadcrumbProps> = ({
@@ -20,6 +21,7 @@ export const QuestionBankBreadcrumb: React.FC<BreadcrumbProps> = ({
   onNavigateSubjects,
   onNavigateTopics,
   onNavigateModelTests,
+  onNavigateJobSolutions,
 }) => {
   return (
     <nav className="flex items-center flex-wrap gap-1.5 text-xs sm:text-sm text-slate-500 bg-white/80 backdrop-blur-xs px-3.5 py-2.5 rounded-xl border border-slate-200/80 shadow-xs mb-4">
@@ -80,6 +82,16 @@ export const QuestionBankBreadcrumb: React.FC<BreadcrumbProps> = ({
           <span className="flex items-center gap-1 font-semibold text-indigo-700">
             <Trophy className="w-3.5 h-3.5 text-amber-500" />
             <span>লাইভ মডেল টেস্ট (Live Model Tests)</span>
+          </span>
+        </>
+      )}
+
+      {currentView === 'jobSolutions' && (
+        <>
+          <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className="flex items-center gap-1 font-semibold text-indigo-700">
+            <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+            <span>বিগত সালের প্রশ্ন ও জব সলিউশন (Job Solutions Archive)</span>
           </span>
         </>
       )}

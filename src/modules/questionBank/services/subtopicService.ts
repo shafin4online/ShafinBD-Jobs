@@ -20,6 +20,7 @@ import {
   UpdateSubtopicInput,
 } from '../../../types/questionBank';
 import { generateSlug } from './subjectService';
+import { getLocalBanglaSubtopics } from './banglaCategoryService';
 
 const subtopicsRef = collection(db, 'subtopics');
 
@@ -45,13 +46,16 @@ export const getSubtopicsByTopic = async (
       );
     }
     const snapshot = await getDocs(q);
-    return snapshot.docs.map((docSnap) => ({
-      id: docSnap.id,
-      ...docSnap.data(),
-    })) as QuestionBankSubtopic[];
+    if (!snapshot.empty) {
+      return snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
+      })) as QuestionBankSubtopic[];
+    }
+    return getLocalBanglaSubtopics(topicId);
   } catch (error) {
     console.error(`Error fetching subtopics for topic ${topicId}:`, error);
-    return [];
+    return getLocalBanglaSubtopics(topicId);
   }
 };
 

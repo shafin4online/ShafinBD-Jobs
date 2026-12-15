@@ -11,7 +11,7 @@ export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
 
 export type CorrectAnswer = 'A' | 'B' | 'C' | 'D';
 
-export type ImportStatus = 'processing' | 'validated' | 'completed' | 'failed';
+export type ImportStatus = 'processing' | 'validated' | 'completed' | 'partial_failure' | 'failed';
 
 export type ImportErrorType = 
   | 'missing_question' 
@@ -96,7 +96,7 @@ export interface QuestionBankQuestion {
   
   question: string;
   options: QuestionOptions;
-  correctAnswer: CorrectAnswer;
+  correctAnswer?: CorrectAnswer;
   explanation?: string;
   
   difficulty: QuestionDifficulty;
@@ -107,6 +107,8 @@ export interface QuestionBankQuestion {
   
   // Random key float (0..1) for uniform O(1) random sampling across millions of questions
   randomKey?: number;
+  // Additive fingerprint for exact question-and-options duplicate warnings.
+  duplicateHash?: string;
   
   isActive: boolean;
   
@@ -151,7 +153,7 @@ export interface QuestionFavorite {
 }
 
 // Quiz Modes & Engine Types
-export type QuizMode = 'subject' | 'topic' | 'mixed' | 'bcs-mock' | 'smart-revision';
+export type QuizMode = 'subject' | 'topic' | 'mixed' | 'bcs-mock' | 'smart-revision' | 'favorites' | 'wrong' | 'unanswered';
 export type QuizStatus = 'in-progress' | 'completed' | 'abandoned' | 'timed-out';
 
 export interface QuizQuestionSnapshot {
@@ -159,7 +161,7 @@ export interface QuizQuestionSnapshot {
   order?: number;
   question: string;
   options: QuestionOptions;
-  correctAnswer: CorrectAnswer;
+  correctAnswer?: CorrectAnswer;
   explanation?: string;
   subjectId: string;
   subjectName?: string;
@@ -245,6 +247,11 @@ export interface QuestionImportLog {
   validRows: number;
   invalidRows: number;
   importedRows: number;
+  failedRows?: number;
+  duplicateRows?: number;
+  idempotencyKeyHash?: string;
+  chunkCount?: number;
+  chunkIndexes?: number[];
   
   status: ImportStatus;
   startedAt?: Timestamp;
@@ -259,6 +266,7 @@ export interface QuestionImportError {
   rowNumber: number;
   errorType: ImportErrorType;
   message: string;
+  severity?: 'error' | 'warning';
   rawData?: Record<string, unknown>;
 }
 
