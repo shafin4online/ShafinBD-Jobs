@@ -16,6 +16,7 @@ import {
   Loader2,
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   LayoutList,
   Layers,
   Shuffle,
@@ -28,6 +29,7 @@ import {
   QuestionBankTopic,
   CorrectAnswer,
   QuestionProgress,
+  QuestionSortOrder,
 } from '../../../types/questionBank';
 import {
   revealQuestionAnswer,
@@ -56,6 +58,8 @@ export interface QuestionReaderListViewProps {
   currentPage: number;
   totalPages: number;
   pageSize?: number;
+  sortOrder?: QuestionSortOrder;
+  onSortChange?: (nextSort: QuestionSortOrder) => void;
   isLoading: boolean;
   onPageChange: (nextPage: number) => void;
   onBack: () => void;
@@ -76,6 +80,8 @@ export const QuestionReaderListView: React.FC<QuestionReaderListViewProps> = ({
   currentPage,
   totalPages,
   pageSize = 50,
+  sortOrder = 'serial_desc',
+  onSortChange,
   isLoading,
   onPageChange,
   onBack,
@@ -117,8 +123,9 @@ export const QuestionReaderListView: React.FC<QuestionReaderListViewProps> = ({
   const [noteModalQ, setNoteModalQ] = useState<QuestionBankQuestion | null>(null);
   const [reportModalQ, setReportModalQ] = useState<QuestionBankQuestion | null>(null);
 
-  // Floating scroll direction
+  // Floating scroll direction & quick serial-copy feedback
   const [isNearBottom, setIsNearBottom] = useState(false);
+  const [copiedSerialNo, setCopiedSerialNo] = useState<number | null>(null);
 
   useEffect(() => {
     setGoToPageInput(String(currentPage));
@@ -457,6 +464,24 @@ export const QuestionReaderListView: React.FC<QuestionReaderListViewProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        {onSortChange && (
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <select
+              aria-label="প্রশ্ন সাজানোর ক্রম"
+              value={sortOrder}
+              disabled={isLoading}
+              onChange={(e) => onSortChange(e.target.value as QuestionSortOrder)}
+              className="bg-transparent outline-none text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="serial_desc">নতুন আগে (Serial ↓)</option>
+              <option value="serial_asc">ক্রম অনুসারে (Serial ↑)</option>
+              <option value="difficulty_asc">সহজ → কঠিন</option>
+              <option value="difficulty_desc">কঠিন → সহজ</option>
+              <option value="year_desc">পরীক্ষার সাল ↓</option>
+            </select>
+          </label>
+        )}
         <button
           type="button"
           disabled={isMarkingAllRead || questions.length === 0}
@@ -503,9 +528,11 @@ export const QuestionReaderListView: React.FC<QuestionReaderListViewProps> = ({
     </div>
   );
 
-  // Compute descending question number (LiveMCQ-style: e.g. 281 down to 232)
+  // Compute question display number matching active sort direction
   const effectiveTotal = Math.max(totalQuestionsCount, questions.length);
+  const isAscendingSort = sortOrder === 'serial_asc' || sortOrder === 'difficulty_asc';
   const startDescendingNum = Math.max(questions.length, effectiveTotal - (currentPage - 1) * pageSize);
+  const startAscendingNum = (currentPage - 1) * pageSize + 1;
 
   return (
     <div className="max-w-4xl mx-auto space-y-4 pb-16">
@@ -653,7 +680,7 @@ export const QuestionReaderListView: React.FC<QuestionReaderListViewProps> = ({
       ) : (
         <div className="space-y-3.5">
           {filteredQuestions.map((q, idx) => {
-            const displayNum = Math.max(1, startDescendingNum - idx);
+            const displayNum = isAscendingSort ? startAscendingNum + idx : Math.max(1, startDescendingNum - idx);
             const isRead = Boolean(progressMap[q.id]?.viewed);
             const isFav = Boolean(favoriteMap[q.id]);
             const hasNote = Boolean(notesMap[q.id]);
@@ -673,6 +700,22 @@ export const QuestionReaderListView: React.FC<QuestionReaderListViewProps> = ({
                 {/* Header: Metadata + Mark as read checkbox */}
                 <div className="flex items-start justify-between gap-3 mb-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {typeof q.serialNo === 'number' && q.serialNo > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (navigator?.clipboard?.writeText) {
+                            void navigator.clipboard.writeText(String(q.serialNo));
+                          }
+                          setCopiedSerialNo(q.serialNo!);
+                          setTimeout(() => setCopiedSerialNo((prev) => (prev === q.serialNo ? null : prev)), 1500);
+                        }}
+                        title="মডেল টেস্টের জন্য প্রশ্ন আইডি কপি করুন"
+                        className="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-slate-900 text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                      >
+                        {copiedSerialNo === q.serialNo ? `✓ #${q.serialNo} কপিড` : `ID #${q.serialNo}`}
+                      </button>
+                    )}
                     {q.examName && (
                       <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/80">
                         {q.examName}

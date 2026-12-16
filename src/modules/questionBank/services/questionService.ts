@@ -15,6 +15,7 @@ import {
   CreateQuestionInput,
   UpdateQuestionInput,
   QuestionDifficulty,
+  QuestionSortOrder,
 } from '../../../types/questionBank';
 import { getUserFavoriteQuestions } from './favoriteService';
 import { isPgBackendActive, pgGetQuestions } from './pgQuestionBankClient';
@@ -28,6 +29,8 @@ export interface QuestionQueryParams {
   examCategory?: string;
   examYear?: string;
   search?: string;
+  sort?: QuestionSortOrder;
+  serials?: number[];
   page?: number;
   includeTotal?: boolean;
   limitCount?: number;
@@ -117,6 +120,8 @@ export const getQuestions = async (
         examYear: params.examYear,
         difficulty: params.difficulty,
         search: params.search,
+        sort: params.sort,
+        serials: params.serials,
         page: params.page || 1,
         pageSize: params.limitCount || 50,
       });

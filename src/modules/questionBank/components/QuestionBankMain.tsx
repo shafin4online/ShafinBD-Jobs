@@ -9,6 +9,7 @@ import {
   QuizAttempt,
   QuizConfigOptions,
   QuizQuestionSnapshot,
+  QuestionSortOrder,
 } from '../../../types/questionBank';
 import { LiveModelTest } from '../../../types/modelTest';
 import { getSubjects } from '../services/subjectService';
@@ -95,6 +96,7 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
   const [readerTitle, setReaderTitle] = useState('');
   const [readerQuery, setReaderQuery] = useState<QuestionQueryParams | null>(null);
   const [readerPage, setReaderPage] = useState(1);
+  const [readerSort, setReaderSort] = useState<QuestionSortOrder>('serial_desc');
   const [readerTotalCount, setReaderTotalCount] = useState(0);
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
   const [readerSubject, setReaderSubject] = useState<QuestionBankSubject | null>(null);
@@ -175,28 +177,34 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
   }, [loadUserStats]);
 
   // Helper to fetch a specific 50-question page for Reader View
-  const fetchReaderPage = useCallback(async (baseQuery: QuestionQueryParams, targetPage: number) => {
-    setIsLoadingQuestions(true);
-    setReaderPage(targetPage);
-    try {
-      const res = await getQuestions({
-        ...baseQuery,
-        page: targetPage,
-        limitCount: PAGE_SIZE,
-        onlyActive: true,
-        includeTotal: true,
-      });
-      setReaderQuestions(res.questions);
-      if (typeof res.totalCount === 'number') {
-        setReaderTotalCount(res.totalCount);
+  const fetchReaderPage = useCallback(
+    async (baseQuery: QuestionQueryParams, targetPage: number, targetSort?: QuestionSortOrder) => {
+      const effectiveSort = targetSort ?? readerSort;
+      setIsLoadingQuestions(true);
+      setReaderPage(targetPage);
+      if (targetSort) setReaderSort(targetSort);
+      try {
+        const res = await getQuestions({
+          ...baseQuery,
+          sort: effectiveSort,
+          page: targetPage,
+          limitCount: PAGE_SIZE,
+          onlyActive: true,
+          includeTotal: true,
+        });
+        setReaderQuestions(res.questions);
+        if (typeof res.totalCount === 'number') {
+          setReaderTotalCount(res.totalCount);
+        }
+      } catch (err) {
+        console.warn('Could not load questions page:', err);
+        setReaderQuestions([]);
+      } finally {
+        setIsLoadingQuestions(false);
       }
-    } catch (err) {
-      console.warn('Could not load questions page:', err);
-      setReaderQuestions([]);
-    } finally {
-      setIsLoadingQuestions(false);
-    }
-  }, []);
+    },
+    [readerSort]
+  );
 
   // Sync component view from clean URL pathname (and strip legacy #/question-bank/... hashes)
   useEffect(() => {
@@ -473,9 +481,13 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
           currentPage={readerPage}
           totalPages={readerTotalPages}
           pageSize={PAGE_SIZE}
+          sortOrder={readerSort}
+          onSortChange={(nextSort) => {
+            if (readerQuery) void fetchReaderPage(readerQuery, 1, nextSort);
+          }}
           isLoading={isLoadingQuestions}
           onPageChange={(nextPage) => {
-            if (readerQuery) void fetchReaderPage(readerQuery, nextPage);
+            if (readerQuery) void fetchReaderPage(readerQuery, nextPage, readerSort);
           }}
           onBack={() => {
             setCurrentView('topicGuru');

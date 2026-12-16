@@ -5,6 +5,7 @@ import type {
   QuestionBankQuestion,
   QuestionCommunityStats,
   QuestionReportInput,
+  QuestionSortOrder,
 } from '../../../types/questionBank';
 
 export interface PgTaxonomyNode {
@@ -80,6 +81,8 @@ export async function pgGetQuestions(params: {
   difficulty?: string;
   status?: 'all' | 'unread' | 'read' | 'favorite' | 'wrong';
   search?: string;
+  sort?: QuestionSortOrder;
+  serials?: number[];
   page?: number;
   pageSize?: number;
 }): Promise<{
@@ -91,6 +94,7 @@ export async function pgGetQuestions(params: {
   totalCount: number;
   page: number;
   totalPages: number;
+  sort: QuestionSortOrder;
 }> {
   const qs = new URLSearchParams();
   if (params.nodeId) qs.set('nodeId', params.nodeId);
@@ -99,6 +103,8 @@ export async function pgGetQuestions(params: {
   if (params.difficulty && params.difficulty !== 'all') qs.set('difficulty', params.difficulty);
   if (params.status && params.status !== 'all') qs.set('status', params.status);
   if (params.search && params.search.trim()) qs.set('search', params.search.trim());
+  if (params.sort) qs.set('sort', params.sort);
+  if (params.serials && params.serials.length > 0) qs.set('serials', params.serials.join(','));
   qs.set('page', String(params.page || 1));
   qs.set('pageSize', String(params.pageSize || 50));
 
@@ -112,6 +118,41 @@ export async function pgGetQuestions(params: {
     totalCount: Number(data.totalCount || 0),
     page: Number(data.page || 1),
     totalPages: Number(data.totalPages || 1),
+    sort: (data.sort as QuestionSortOrder) || params.sort || 'serial_desc',
+  };
+}
+
+export async function pgGetQuestionBySerial(serialNo: number): Promise<QuestionBankQuestion | null> {
+  const res = await fetch(apiUrl(`/api/pg/questions/by-serial/${encodeURIComponent(String(serialNo))}`), {
+    headers: await getAuthHeaders(false),
+  });
+  if (res.status === 404) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) throw new Error(data.error || 'Could not load question by serial number.');
+  return data.question || null;
+}
+
+export async function pgGetQuestionsBySerials(
+  serials: number[] | string,
+  preserveOrder = true
+): Promise<{
+  requestedCount: number;
+  foundCount: number;
+  missingSerials: number[];
+  questions: QuestionBankQuestion[];
+}> {
+  const res = await fetch(apiUrl('/api/pg/questions/by-serials'), {
+    method: 'POST',
+    headers: await getAuthHeaders(true),
+    body: JSON.stringify({ serials, preserveOrder }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) throw new Error(data.error || 'Could not load questions by serial numbers.');
+  return {
+    requestedCount: Number(data.requestedCount || 0),
+    foundCount: Number(data.foundCount || 0),
+    missingSerials: Array.isArray(data.missingSerials) ? data.missingSerials : [],
+    questions: data.questions || [],
   };
 }
 

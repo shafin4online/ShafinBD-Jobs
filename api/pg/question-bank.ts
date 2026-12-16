@@ -11,6 +11,113 @@ import {
 const router = express.Router();
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_SERIAL_LOOKUP = 250;
+
+export type PgQuestionSort =
+  | 'serial_desc'
+  | 'serial_asc'
+  | 'difficulty_asc'
+  | 'difficulty_desc'
+  | 'year_desc';
+
+/**
+ * Parses comma-separated serial numbers and optional inclusive ranges (e.g. "1,25,100-105" or [1, 25])
+ * into an ordered, deduplicated list of positive integers (capped at MAX_SERIAL_LOOKUP).
+ */
+export function parseSerialNumbers(input: unknown, maxCount = MAX_SERIAL_LOOKUP): number[] {
+  const out: number[] = [];
+  const seen = new Set<number>();
+
+  const pushOne = (n: number) => {
+    if (!Number.isSafeInteger(n) || n <= 0 || seen.has(n) || out.length >= maxCount) return;
+    seen.add(n);
+    out.push(n);
+  };
+
+  const tokens: string[] = Array.isArray(input)
+    ? input.map((v) => String(v ?? '').trim())
+    : typeof input === 'string' || typeof input === 'number'
+    ? String(input).split(/[,\s]+/)
+    : [];
+
+  for (const raw of tokens) {
+    if (!raw || out.length >= maxCount) continue;
+    const cleaned = raw.replace(/^#/, '');
+    const rangeMatch = cleaned.match(/^(\d+)-(\d+)$/);
+    if (rangeMatch) {
+      const start = Number(rangeMatch[1]);
+      const end = Number(rangeMatch[2]);
+      if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && start > 0 && end > 0) {
+        const step = start <= end ? 1 : -1;
+        const span = Math.abs(end - start);
+        if (span <= maxCount) {
+          for (let v = start; step > 0 ? v <= end : v >= end; v += step) {
+            pushOne(v);
+            if (out.length >= maxCount) break;
+          }
+        }
+      }
+      continue;
+    }
+    if (/^\d+$/.test(cleaned)) {
+      pushOne(Number(cleaned));
+    }
+  }
+  return out;
+}
+
+export function normalizeQuestionSort(raw: unknown): PgQuestionSort {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'serial_asc' || val === 'oldest' || val === 'asc') return 'serial_asc';
+  if (val === 'difficulty_asc') return 'difficulty_asc';
+  if (val === 'difficulty_desc') return 'difficulty_desc';
+  if (val === 'year_desc') return 'year_desc';
+  return 'serial_desc';
+}
+
+function getOrderBySql(sort: PgQuestionSort): string {
+  switch (sort) {
+    case 'serial_asc':
+      return 'q.serial_no ASC';
+    case 'difficulty_asc':
+      return "CASE q.difficulty WHEN 'easy' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END ASC, q.serial_no ASC";
+    case 'difficulty_desc':
+      return "CASE q.difficulty WHEN 'hard' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END ASC, q.serial_no DESC";
+    case 'year_desc':
+      return 'q.exam_year DESC NULLS LAST, q.serial_no DESC';
+    case 'serial_desc':
+    default:
+      return 'q.serial_no DESC';
+  }
+}
+
+function mapPublicQuestionRow(r: any) {
+  return {
+    id: r.id,
+    serialNo: Number(r.serial_no),
+    externalUid: r.external_uid || null,
+    primaryNodeId: r.primary_node_id,
+    question: r.question_text,
+    options: {
+      A: r.option_a,
+      B: r.option_b,
+      C: r.option_c,
+      D: r.option_d,
+      ...(r.option_e ? { E: r.option_e } : {}),
+    },
+    source: r.source_citation,
+    examName: r.exam_name,
+    examYear: r.exam_year,
+    difficulty: r.difficulty,
+    tags: r.tags || [],
+    userState: {
+      isRead: Boolean(r.is_read),
+      isFavorite: Boolean(r.is_favorite),
+      hasNote: Boolean(r.note_text),
+      noteText: r.note_text || '',
+    },
+  };
+}
 
 async function getOptionalUid(req: express.Request): Promise<string | null> {
   const authHeader = String(req.headers.authorization || '');
@@ -44,6 +151,7 @@ router.get('/health', async (_req, res) => {
     SELECT
       (SELECT COUNT(*)::int FROM questions WHERE is_active = TRUE) AS total_questions,
       (SELECT COUNT(DISTINCT question_id)::int FROM question_taxonomy_links) AS tagged_questions,
+      (SELECT COALESCE(MAX(serial_no), 0)::int FROM questions WHERE is_active = TRUE) AS max_serial_no,
       (SELECT COUNT(*)::int FROM taxonomy_nodes WHERE is_active = TRUE) AS total_nodes
   `);
   return res.json({
@@ -152,7 +260,7 @@ router.get('/taxonomy', async (req, res) => {
   }
 });
 
-// 3. Paginated Questions + Smart Search (`pg_trgm`) + User Status Filters (NEVER leaks correct_answer!)
+// 3. Paginated Questions + Smart Search (`pg_trgm`) + Deterministic Sorting + Serial Lookup (NEVER leaks correct_answer!)
 router.get('/questions', async (req, res) => {
   if (!isPostgresEnabled()) {
     return res.status(503).json({ success: false, error: 'PostgreSQL DATABASE_URL is not configured.' });
@@ -165,13 +273,18 @@ router.get('/questions', async (req, res) => {
     const difficulty = req.query.difficulty && req.query.difficulty !== 'all' ? String(req.query.difficulty).toLowerCase() : null;
     const status = String(req.query.status || 'all').toLowerCase(); // all | unread | read | favorite | wrong
     const search = normalizeUnicodeText(req.query.search || '').toLowerCase();
+    const hasExplicitSort = Boolean(req.query.sort && String(req.query.sort).trim());
+    const sort = normalizeQuestionSort(req.query.sort);
+    const serials = req.query.serials ? parseSerialNumbers(String(req.query.serials)) : [];
     const page = Math.max(1, Number(req.query.page || 1));
-    const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize || 50)));
+    const maxPageSize = serials.length > 0 ? MAX_SERIAL_LOOKUP : 100;
+    const pageSize = Math.min(maxPageSize, Math.max(1, Number(req.query.pageSize || (serials.length > 0 ? serials.length : 50))));
     const offset = (page - 1) * pageSize;
 
     const joins: string[] = [];
     const where: string[] = ['q.is_active = TRUE'];
     const params: any[] = [];
+    let serialsParamIndex: number | null = null;
 
     if (nodeId) {
       params.push(nodeId);
@@ -186,6 +299,11 @@ router.get('/questions', async (req, res) => {
       joins.push(`LEFT JOIN user_question_progress uqp ON uqp.question_id = q.id AND uqp.user_id = $${params.length}`);
     }
 
+    if (serials.length > 0) {
+      params.push(serials);
+      serialsParamIndex = params.length;
+      where.push(`q.serial_no = ANY($${serialsParamIndex}::bigint[])`);
+    }
     if (examYear && Number.isInteger(examYear)) {
       params.push(examYear);
       where.push(`q.exam_year = $${params.length}`);
@@ -195,8 +313,17 @@ router.get('/questions', async (req, res) => {
       where.push(`q.difficulty = $${params.length}`);
     }
     if (search) {
-      params.push(`%${search}%`);
-      where.push(`q.search_text ILIKE $${params.length}`);
+      const cleanedSerial = search.replace(/^#/, '');
+      if (/^\d+$/.test(cleanedSerial) && Number.isSafeInteger(Number(cleanedSerial)) && Number(cleanedSerial) > 0) {
+        params.push(Number(cleanedSerial));
+        const serialIdx = params.length;
+        params.push(`%${search}%`);
+        const likeIdx = params.length;
+        where.push(`(q.serial_no = $${serialIdx} OR q.search_text ILIKE $${likeIdx})`);
+      } else {
+        params.push(`%${search}%`);
+        where.push(`q.search_text ILIKE $${params.length}`);
+      }
     }
     if (uid) {
       if (status === 'read') where.push('uqp.is_read = TRUE');
@@ -216,43 +343,26 @@ router.get('/questions', async (req, res) => {
       ? `, COALESCE(uqp.is_read, FALSE) AS is_read, COALESCE(uqp.is_favorite, FALSE) AS is_favorite, COALESCE(uqp.note_text, '') AS note_text`
       : `, FALSE AS is_read, FALSE AS is_favorite, '' AS note_text`;
 
+    const orderBySql =
+      serialsParamIndex !== null && !hasExplicitSort
+        ? `array_position($${serialsParamIndex}::bigint[], q.serial_no) ASC`
+        : getOrderBySql(sort);
+
     const rowsRes = await pool.query(
       `
       SELECT
-        q.id, q.primary_node_id, q.question_text,
+        q.id, q.serial_no, q.external_uid, q.primary_node_id, q.question_text,
         q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
         q.source_citation, q.exam_name, q.exam_year, q.difficulty, q.tags, q.created_at
         ${selectUserCols}
       ${fromClause}
-      ORDER BY q.created_at DESC, q.id DESC
+      ORDER BY ${orderBySql}
       LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}
       `,
       dataParams
     );
 
-    const questions = rowsRes.rows.map((r) => ({
-      id: r.id,
-      primaryNodeId: r.primary_node_id,
-      question: r.question_text,
-      options: {
-        A: r.option_a,
-        B: r.option_b,
-        C: r.option_c,
-        D: r.option_d,
-        ...(r.option_e ? { E: r.option_e } : {}),
-      },
-      source: r.source_citation,
-      examName: r.exam_name,
-      examYear: r.exam_year,
-      difficulty: r.difficulty,
-      tags: r.tags || [],
-      userState: {
-        isRead: Boolean(r.is_read),
-        isFavorite: Boolean(r.is_favorite),
-        hasNote: Boolean(r.note_text),
-        noteText: r.note_text || '',
-      },
-    }));
+    const questions = rowsRes.rows.map(mapPublicQuestionRow);
 
     return res.json({
       success: true,
@@ -260,11 +370,127 @@ router.get('/questions', async (req, res) => {
       totalCount,
       page,
       pageSize,
+      sort,
       totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
     });
   } catch (error: any) {
     console.error('[pg/questions] error:', error);
     return res.status(500).json({ success: false, error: 'Could not query questions.' });
+  }
+});
+
+// 3b. Direct Single Question Lookup by Permanent Serial Number (e.g. /api/pg/questions/by-serial/5007)
+router.get('/questions/by-serial/:serialNo', async (req, res) => {
+  if (!isPostgresEnabled()) {
+    return res.status(503).json({ success: false, error: 'PostgreSQL DATABASE_URL is not configured.' });
+  }
+  try {
+    const raw = String(req.params.serialNo || '').trim().replace(/^#/, '');
+    if (!/^\d+$/.test(raw) || Number(raw) <= 0) {
+      return res.status(400).json({ success: false, error: 'Valid positive integer serialNo is required.' });
+    }
+    const serialNo = Number(raw);
+    const uid = await getOptionalUid(req);
+    const pool = getPgPool();
+
+    const r = await pool.query(
+      uid
+        ? `
+          SELECT
+            q.id, q.serial_no, q.external_uid, q.primary_node_id, q.question_text,
+            q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
+            q.source_citation, q.exam_name, q.exam_year, q.difficulty, q.tags, q.created_at,
+            COALESCE(uqp.is_read, FALSE) AS is_read,
+            COALESCE(uqp.is_favorite, FALSE) AS is_favorite,
+            COALESCE(uqp.note_text, '') AS note_text
+          FROM questions q
+          LEFT JOIN user_question_progress uqp ON uqp.question_id = q.id AND uqp.user_id = $2
+          WHERE q.serial_no = $1 AND q.is_active = TRUE
+          LIMIT 1
+        `
+        : `
+          SELECT
+            q.id, q.serial_no, q.external_uid, q.primary_node_id, q.question_text,
+            q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
+            q.source_citation, q.exam_name, q.exam_year, q.difficulty, q.tags, q.created_at,
+            FALSE AS is_read, FALSE AS is_favorite, '' AS note_text
+          FROM questions q
+          WHERE q.serial_no = $1 AND q.is_active = TRUE
+          LIMIT 1
+        `,
+      uid ? [serialNo, uid] : [serialNo]
+    );
+
+    if (r.rowCount === 0) {
+      return res.status(404).json({ success: false, error: `Question #${serialNo} not found.` });
+    }
+    return res.json({ success: true, question: mapPublicQuestionRow(r.rows[0]) });
+  } catch (error: any) {
+    console.error('[pg/questions/by-serial] error:', error);
+    return res.status(500).json({ success: false, error: 'Could not load question by serial number.' });
+  }
+});
+
+// 3c. Batch Lookup by Permanent Serial Numbers (for Model Test Builder & Custom Sets — preserves requested order!)
+router.post('/questions/by-serials', async (req, res) => {
+  if (!isPostgresEnabled()) {
+    return res.status(503).json({ success: false, error: 'PostgreSQL DATABASE_URL is not configured.' });
+  }
+  try {
+    const serials = parseSerialNumbers(req.body?.serials);
+    if (serials.length === 0) {
+      return res.status(400).json({ success: false, error: 'Provide at least one valid positive integer serial number.' });
+    }
+    const preserveOrder = req.body?.preserveOrder !== false;
+    const uid = await getOptionalUid(req);
+    const pool = getPgPool();
+
+    const orderClause = preserveOrder
+      ? 'array_position($1::bigint[], q.serial_no) ASC'
+      : 'q.serial_no ASC';
+
+    const r = await pool.query(
+      uid
+        ? `
+          SELECT
+            q.id, q.serial_no, q.external_uid, q.primary_node_id, q.question_text,
+            q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
+            q.source_citation, q.exam_name, q.exam_year, q.difficulty, q.tags, q.created_at,
+            COALESCE(uqp.is_read, FALSE) AS is_read,
+            COALESCE(uqp.is_favorite, FALSE) AS is_favorite,
+            COALESCE(uqp.note_text, '') AS note_text
+          FROM questions q
+          LEFT JOIN user_question_progress uqp ON uqp.question_id = q.id AND uqp.user_id = $2
+          WHERE q.serial_no = ANY($1::bigint[]) AND q.is_active = TRUE
+          ORDER BY ${orderClause}
+        `
+        : `
+          SELECT
+            q.id, q.serial_no, q.external_uid, q.primary_node_id, q.question_text,
+            q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
+            q.source_citation, q.exam_name, q.exam_year, q.difficulty, q.tags, q.created_at,
+            FALSE AS is_read, FALSE AS is_favorite, '' AS note_text
+          FROM questions q
+          WHERE q.serial_no = ANY($1::bigint[]) AND q.is_active = TRUE
+          ORDER BY ${orderClause}
+        `,
+      uid ? [serials, uid] : [serials]
+    );
+
+    const questions = r.rows.map(mapPublicQuestionRow);
+    const foundSet = new Set(questions.map((q) => q.serialNo));
+    const missingSerials = serials.filter((s) => !foundSet.has(s));
+
+    return res.json({
+      success: true,
+      requestedCount: serials.length,
+      foundCount: questions.length,
+      missingSerials,
+      questions,
+    });
+  } catch (error: any) {
+    console.error('[pg/questions/by-serials] error:', error);
+    return res.status(500).json({ success: false, error: 'Could not load questions by serial numbers.' });
   }
 });
 
@@ -447,7 +673,8 @@ router.post('/quiz/start', async (req, res) => {
     const body = req.body || {};
     const nodeId = body.nodeId ? String(body.nodeId) : null;
     const poolFilter = String(body.poolFilter || 'all').toLowerCase();
-    const count = Math.min(200, Math.max(1, Number(body.questionCount || 20)));
+    const explicitSerials = body.serials ? parseSerialNumbers(body.serials, 200) : [];
+    const count = Math.min(200, Math.max(1, Number(body.questionCount || (explicitSerials.length > 0 ? explicitSerials.length : 20))));
     const durationMinutes = Math.min(180, Math.max(0, Number(body.durationMinutes ?? 10)));
     const negativeMarking = [0, 0.25, 0.5].includes(Number(body.negativeMarking)) ? Number(body.negativeMarking) : 0.5;
     const lockOnSelect = body.lockOnSelect !== false;
@@ -458,31 +685,47 @@ router.post('/quiz/start', async (req, res) => {
     const where: string[] = ['q.is_active = TRUE'];
     const params: any[] = [user.uid];
 
-    if (nodeId) {
+    if (explicitSerials.length === 0 && nodeId) {
       params.push(nodeId);
       joins.push(`JOIN question_taxonomy_links qtl ON qtl.question_id = q.id AND qtl.node_id = $${params.length}`);
     }
     joins.push(`LEFT JOIN user_question_progress uqp ON uqp.question_id = q.id AND uqp.user_id = $1`);
 
-    if (poolFilter === 'read') where.push('uqp.is_read = TRUE');
-    else if (poolFilter === 'unread') where.push('COALESCE(uqp.is_read, FALSE) = FALSE');
-    else if (poolFilter === 'favorite') where.push('uqp.is_favorite = TRUE');
-    else if (poolFilter === 'wrong') where.push('uqp.answered = TRUE AND uqp.is_correct = FALSE');
+    if (explicitSerials.length > 0) {
+      params.push(explicitSerials);
+      where.push(`q.serial_no = ANY($${params.length}::bigint[])`);
+    } else {
+      if (poolFilter === 'read') where.push('uqp.is_read = TRUE');
+      else if (poolFilter === 'unread') where.push('COALESCE(uqp.is_read, FALSE) = FALSE');
+      else if (poolFilter === 'favorite') where.push('uqp.is_favorite = TRUE');
+      else if (poolFilter === 'wrong') where.push('uqp.answered = TRUE AND uqp.is_correct = FALSE');
+    }
 
     const seed = Math.random();
-    params.push(seed, count);
+    if (explicitSerials.length === 0) {
+      params.push(seed, count);
+    }
 
     const result = await withPgTransaction(async (client) => {
       const sampled = await client.query(
-        `
-        SELECT DISTINCT q.id, q.question_text, q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
-          q.difficulty, q.exam_name, q.exam_year, q.source_citation, q.random_key
-        FROM questions q
-        ${joins.join(' ')}
-        WHERE ${where.join(' AND ')}
-        ORDER BY (q.random_key >= $${params.length - 1}) DESC, q.random_key ASC
-        LIMIT $${params.length}
-        `,
+        explicitSerials.length > 0
+          ? `
+            SELECT q.id, q.serial_no, q.question_text, q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
+              q.difficulty, q.exam_name, q.exam_year, q.source_citation
+            FROM questions q
+            ${joins.join(' ')}
+            WHERE ${where.join(' AND ')}
+            ORDER BY array_position($${params.length}::bigint[], q.serial_no) ASC
+          `
+          : `
+            SELECT DISTINCT q.id, q.serial_no, q.question_text, q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
+              q.difficulty, q.exam_name, q.exam_year, q.source_citation, q.random_key
+            FROM questions q
+            ${joins.join(' ')}
+            WHERE ${where.join(' AND ')}
+            ORDER BY (q.random_key >= $${params.length - 1}) DESC, q.random_key ASC
+            LIMIT $${params.length}
+          `,
         params
       );
 
@@ -524,6 +767,7 @@ router.post('/quiz/start', async (req, res) => {
         attempt,
         questions: sampled.rows.map((r, order) => ({
           id: r.id,
+          serialNo: Number(r.serial_no),
           order,
           question: r.question_text,
           options: {

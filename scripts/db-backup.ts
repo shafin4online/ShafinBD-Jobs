@@ -37,6 +37,7 @@ async function runBackup() {
 
   const res = await pool.query(`
     SELECT
+      q.serial_no,
       q.external_uid AS uid,
       q.question_text AS question,
       q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
@@ -49,11 +50,12 @@ async function runBackup() {
     LEFT JOIN question_exam_categories qec ON qec.question_id = q.id
     WHERE q.is_active = TRUE
     GROUP BY q.id
-    ORDER BY q.created_at ASC;
+    ORDER BY q.serial_no ASC;
   `);
 
   for (const row of res.rows) {
     const record = {
+      ...(row.serial_no ? { serial_no: Number(row.serial_no) } : {}),
       ...(row.uid ? { uid: row.uid } : {}),
       taxonomy_ids: row.taxonomy_ids,
       exam_categories: row.exam_categories,

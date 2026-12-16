@@ -9,6 +9,13 @@ import { Timestamp } from 'firebase/firestore';
 // Common Enums & Base Types
 export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
 
+export type QuestionSortOrder =
+  | 'serial_desc'
+  | 'serial_asc'
+  | 'difficulty_asc'
+  | 'difficulty_desc'
+  | 'year_desc';
+
 export type CorrectAnswer = 'A' | 'B' | 'C' | 'D' | 'E';
 
 export type ImportStatus = 'processing' | 'validated' | 'completed' | 'partial_failure' | 'failed';
@@ -91,6 +98,8 @@ export interface QuestionOptions {
 // Level 4: Question Core Entity
 export interface QuestionBankQuestion {
   id: string;
+  serialNo?: number;
+  externalUid?: string | null;
   subjectId: string;
   topicId: string;
   subtopicId: string | null; // null if topic has no deeper subtopics
@@ -203,6 +212,7 @@ export type QuizStatus = 'in-progress' | 'completed' | 'abandoned' | 'timed-out'
 
 export interface QuizQuestionSnapshot {
   id: string;
+  serialNo?: number;
   order?: number;
   question: string;
   options: QuestionOptions;
