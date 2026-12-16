@@ -11,6 +11,8 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { db } from '../../../lib/firebase';
+import { apiUrl } from '../../../lib/apiBase';
+import { isPgBackendActive, pgToggleFavorite } from './pgQuestionBankClient';
 import {
   QuestionBankQuestion,
   QuestionFavorite,
@@ -65,6 +67,9 @@ export const toggleFavorite = async (
   userId: string,
   question: QuestionBankQuestion
 ): Promise<boolean> => {
+  if (await isPgBackendActive()) {
+    return pgToggleFavorite(question.id);
+  }
   const isFav = await isFavorite(userId, question.id);
   if (isFav) {
     await removeFavorite(userId, question.id);
@@ -141,7 +146,7 @@ export const getUserFavoriteQuestions = async (
     const questions: QuestionBankQuestion[] = [];
     for (let index = 0; index < favs.length; index += 100) {
       const ids = favs.slice(index, index + 100).map((favorite) => favorite.questionId);
-      const response = await fetch(`/api/question-bank/questions?${new URLSearchParams({ ids: ids.join(',') })}`);
+      const response = await fetch(apiUrl(`/api/question-bank/questions?${new URLSearchParams({ ids: ids.join(',') })}`));
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not load favorite questions.');
       questions.push(...((data.questions || []) as QuestionBankQuestion[]));

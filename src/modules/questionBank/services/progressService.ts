@@ -8,6 +8,15 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { auth, db } from '../../../lib/firebase';
+import { apiUrl } from '../../../lib/apiBase';
+import {
+  isPgBackendActive,
+  pgGetQuestionAnalytics,
+  pgMarkRead,
+  pgReportQuestion,
+  pgRevealAnswers,
+  pgSaveNote,
+} from './pgQuestionBankClient';
 import {
   QuestionBankQuestion,
   QuestionProgress,
@@ -75,7 +84,7 @@ export const saveAnswer = async (
   if (!currentUser || currentUser.uid !== userId || !question.id) {
     throw new Error('Sign in to check and review practice answers.');
   }
-  const response = await fetch('/api/question-bank/practice-check', {
+  const response = await fetch(apiUrl('/api/question-bank/practice-check'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -91,9 +100,15 @@ export const saveAnswer = async (
 export const revealQuestionAnswer = async (
   questionId: string
 ): Promise<{ correctAnswer: CorrectAnswer; explanation: string }> => {
+  if (await isPgBackendActive()) {
+    const solutions = await pgRevealAnswers([questionId]);
+    const sol = solutions[questionId];
+    if (!sol) throw new Error('Could not reveal the answer.');
+    return { correctAnswer: sol.correctAnswer, explanation: sol.explanation };
+  }
   const currentUser = auth.currentUser;
   if (!currentUser) throw new Error('Sign in to reveal practice answers.');
-  const response = await fetch('/api/question-bank/practice-check', {
+  const response = await fetch(apiUrl('/api/question-bank/practice-check'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -109,10 +124,13 @@ export const revealQuestionAnswer = async (
 export const revealQuestionAnswersBatch = async (
   questionIds: string[]
 ): Promise<Record<string, { correctAnswer: CorrectAnswer; explanation: string }>> => {
+  if (await isPgBackendActive()) {
+    return pgRevealAnswers(questionIds);
+  }
   const currentUser = auth.currentUser;
   if (!currentUser) throw new Error('উত্তর দেখার জন্য অনুগ্রহ করে সাইন ইন করুন।');
   if (questionIds.length === 0) return {};
-  const response = await fetch('/api/question-bank/practice-check', {
+  const response = await fetch(apiUrl('/api/question-bank/practice-check'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -129,10 +147,14 @@ export const markQuestionsReadBatch = async (
   questionIds: string[],
   read = true
 ): Promise<{ changedCount: number; read: boolean }> => {
+  if (await isPgBackendActive()) {
+    await pgMarkRead(questionIds, read);
+    return { changedCount: questionIds.length, read };
+  }
   const currentUser = auth.currentUser;
   if (!currentUser) throw new Error('পড়ার অগ্রগতি সংরক্ষণ করতে অনুগ্রহ করে সাইন ইন করুন।');
   if (questionIds.length === 0) return { changedCount: 0, read };
-  const response = await fetch('/api/question-bank/practice-check', {
+  const response = await fetch(apiUrl('/api/question-bank/practice-check'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -148,7 +170,10 @@ export const markQuestionsReadBatch = async (
 export const getQuestionCommunityStats = async (
   questionId: string
 ): Promise<QuestionCommunityStats> => {
-  const response = await fetch(`/api/question-bank/analytics?questionId=${encodeURIComponent(questionId)}`);
+  if (await isPgBackendActive()) {
+    return pgGetQuestionAnalytics(questionId);
+  }
+  const response = await fetch(apiUrl(`/api/question-bank/analytics?questionId=${encodeURIComponent(questionId)}`));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.success || !data.stats) {
     return {
@@ -164,9 +189,12 @@ export const getQuestionCommunityStats = async (
 };
 
 export const saveQuestionNote = async (questionId: string, noteText: string): Promise<void> => {
+  if (await isPgBackendActive()) {
+    return pgSaveNote(questionId, noteText);
+  }
   const currentUser = auth.currentUser;
   if (!currentUser) throw new Error('নোট সংরক্ষণ করতে সাইন ইন করুন।');
-  const response = await fetch('/api/question-bank/analytics', {
+  const response = await fetch(apiUrl('/api/question-bank/analytics'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -182,7 +210,7 @@ export const getQuestionNotesBatch = async (questionIds: string[]): Promise<Reco
   const currentUser = auth.currentUser;
   if (!currentUser || questionIds.length === 0) return {};
   try {
-    const response = await fetch('/api/question-bank/analytics', {
+    const response = await fetch(apiUrl('/api/question-bank/analytics'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -198,9 +226,12 @@ export const getQuestionNotesBatch = async (questionIds: string[]): Promise<Reco
 };
 
 export const submitQuestionReport = async (input: QuestionReportInput): Promise<void> => {
+  if (await isPgBackendActive()) {
+    return pgReportQuestion(input);
+  }
   const currentUser = auth.currentUser;
   if (!currentUser) throw new Error('রিপোর্ট করতে সাইন ইন করুন।');
-  const response = await fetch('/api/question-bank/analytics', {
+  const response = await fetch(apiUrl('/api/question-bank/analytics'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

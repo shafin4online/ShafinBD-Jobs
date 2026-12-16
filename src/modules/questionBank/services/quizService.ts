@@ -12,6 +12,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db } from '../../../lib/firebase';
+import { apiUrl } from '../../../lib/apiBase';
 import {
   QuizAttempt,
   QuizConfigOptions,
@@ -228,7 +229,7 @@ export const submitQuizAttemptWithAnswers = async (params: {
       throw new Error('The signed-in account does not match this quiz attempt.');
     }
     const token = await currentUser.getIdToken();
-    const response = await fetch('/api/quiz/submit', {
+    const response = await fetch(apiUrl('/api/quiz/submit'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

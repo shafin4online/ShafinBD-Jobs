@@ -7,6 +7,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { auth, db } from '../../../lib/firebase';
+import { apiUrl } from '../../../lib/apiBase';
 import {
   QuestionBankTopic,
   QuestionBankSubtopic,
@@ -16,6 +17,7 @@ import {
   QuestionDifficulty,
 } from '../../../types/questionBank';
 import { getUserFavoriteQuestions } from './favoriteService';
+import { isPgBackendActive, pgGetQuestions } from './pgQuestionBankClient';
 
 export interface QuestionQueryParams {
   subjectId?: string;
@@ -64,7 +66,7 @@ async function questionApiRequest(url: string, includeAnswers = false, body?: Re
     if (!currentUser) throw new Error('Admin sign-in is required to view answer keys.');
     headers.Authorization = `Bearer ${await currentUser.getIdToken()}`;
   }
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(url), {
     method: body ? 'POST' : 'GET',
     headers,
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -106,6 +108,27 @@ export const getLocalCustomQuestions = (): QuestionBankQuestion[] => {
 export const getQuestions = async (
   params: QuestionQueryParams
 ): Promise<PaginatedQuestionsResult> => {
+  if (!params.includeAnswers && (await isPgBackendActive())) {
+    try {
+      const nodeId = params.subtopicId || params.topicId || params.subjectId || undefined;
+      const pgRes = await pgGetQuestions({
+        nodeId,
+        examCategory: params.examCategory,
+        examYear: params.examYear,
+        difficulty: params.difficulty,
+        search: params.search,
+        page: params.page || 1,
+        pageSize: params.limitCount || 50,
+      });
+      return {
+        questions: pgRes.questions.map((q) => hydrateQuestion(q)),
+        hasMore: pgRes.page < pgRes.totalPages,
+        totalCount: pgRes.totalCount,
+      };
+    } catch (err) {
+      console.warn('PG getQuestions fallback:', err);
+    }
+  }
   try {
     const {
       subjectId,

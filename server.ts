@@ -11,10 +11,37 @@ import questionBankSeedHandler from './api/question-bank/seed.js';
 import questionBankArchiveHandler from './api/question-bank/archive.js';
 import questionBankArchiveReviewHandler from './api/question-bank/archive-review.js';
 import questionBankAnalyticsHandler from './api/question-bank/analytics.js';
+import pgQuestionBankRouter from './api/pg/question-bank.js';
 import modelTestsHandler from './api/model-tests.js';
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
+
+// Configurable CORS for Vercel Frontend -> Self-Hosted Backend (Cloudflare Tunnel / Dedicated Server)
+const ALLOWED_ORIGINS = new Set(
+  String(
+    process.env.ALLOWED_ORIGINS ||
+      'https://www.jobs.shafinbd.com,https://jobs.shafinbd.com,http://localhost:3000,http://localhost:5173'
+  )
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+);
+
+app.use((req, res, next) => {
+  const origin = String(req.headers.origin || '');
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  }
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  next();
+});
 
 // Cloudinary Configuration
 const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || '';
@@ -70,6 +97,9 @@ app.post('/api/question-bank/archive-review', (req, res) => {
 app.all('/api/question-bank/analytics', (req, res) => {
   questionBankAnalyticsHandler(req, res);
 });
+
+// Self-Hosted PostgreSQL Question Bank API (Firebase Auth JWT Only — zero Firestore)
+app.use('/api/pg', pgQuestionBankRouter);
 
 // Student-safe model-test reads and server-authoritative attempts.
 app.all('/api/model-tests', (req, res) => {

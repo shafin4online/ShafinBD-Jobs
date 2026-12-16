@@ -17,6 +17,7 @@ import {
   CreateSubjectInput,
   UpdateSubjectInput,
 } from '../../../types/questionBank';
+import { isPgBackendActive, pgGetTaxonomy } from './pgQuestionBankClient';
 
 // Helper to generate URL-safe slugs
 export const generateSlug = (text: string): string => {
@@ -36,6 +37,25 @@ const subjectsRef = collection(db, 'subjects');
  * Fetch all subjects (ordered by sortOrder ascending)
  */
 export const getSubjects = async (onlyActive = true): Promise<QuestionBankSubject[]> => {
+  if (onlyActive && (await isPgBackendActive())) {
+    try {
+      const { nodes } = await pgGetTaxonomy(null);
+      return nodes.map((n) => ({
+        id: n.id,
+        name: n.name,
+        slug: n.slug,
+        description: n.description,
+        questionCount: n.questionCount,
+        topicCount: n.subtopicCount || n.directChildCount,
+        sortOrder: n.sortOrder,
+        isActive: true,
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      }));
+    } catch (err) {
+      console.warn('PG getSubjects fallback:', err);
+    }
+  }
   try {
     let q = query(subjectsRef, orderBy('sortOrder', 'asc'));
     if (onlyActive) {

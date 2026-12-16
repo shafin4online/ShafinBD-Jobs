@@ -20,6 +20,7 @@ import {
 } from '../../../types/questionBank';
 import { generateSlug } from './subjectService';
 import { getLocalBanglaTopics } from './banglaCategoryService';
+import { isPgBackendActive, pgGetTaxonomy } from './pgQuestionBankClient';
 
 const topicsRef = collection(db, 'topics');
 
@@ -30,6 +31,28 @@ export const getTopicsBySubject = async (
   subjectId: string,
   onlyActive = true
 ): Promise<QuestionBankTopic[]> => {
+  if (onlyActive && (await isPgBackendActive())) {
+    try {
+      const { nodes } = await pgGetTaxonomy(subjectId);
+      if (nodes.length > 0) {
+        return nodes.map((n) => ({
+          id: n.id,
+          subjectId,
+          name: n.name,
+          slug: n.slug,
+          description: n.description,
+          questionCount: n.questionCount,
+          subtopicCount: n.subtopicCount || n.directChildCount,
+          sortOrder: n.sortOrder,
+          isActive: true,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        }));
+      }
+    } catch (err) {
+      console.warn('PG getTopicsBySubject fallback:', err);
+    }
+  }
   try {
     let q = query(
       topicsRef,
