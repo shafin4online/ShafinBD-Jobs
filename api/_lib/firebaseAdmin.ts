@@ -1,6 +1,6 @@
 import { cert, getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
-import { isAdminClaims } from './authorization.ts';
+import { isAdminClaims } from './authorization.js';
 
 export function getFirebaseAdminApp() {
   if (getApps().length) return getApp();
@@ -17,11 +17,16 @@ export function getFirebaseAdminApp() {
       throw new Error('FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY must be configured together.');
     }
 
+    const normalizedKey = configuredKey
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .replace(/\\n/g, '\n');
+
     return initializeApp({
       credential: cert({
         projectId,
-        clientEmail,
-        privateKey: configuredKey.replace(/\\n/g, '\n'),
+        clientEmail: clientEmail.trim().replace(/^["']|["']$/g, ''),
+        privateKey: normalizedKey,
       }),
       projectId,
     });
@@ -43,9 +48,16 @@ export async function verifyFirebaseRequest(req: any): Promise<DecodedIdToken> {
   const app = getFirebaseAdminApp();
   try {
     return await getAuth(app).verifyIdToken(match[1], true);
-  } catch {
-    const error: any = new Error('The Firebase ID token is invalid or expired.');
-    error.statusCode = 401;
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code.startsWith('auth/')) {
+      const error: any = new Error('The Firebase ID token is invalid or expired.');
+      error.statusCode = 401;
+      throw error;
+    }
+    console.error('[firebaseAdmin] Failed to verify Firebase ID token:', err);
+    const error: any = new Error('Authentication service is temporarily unavailable.');
+    error.statusCode = 500;
     throw error;
   }
 }

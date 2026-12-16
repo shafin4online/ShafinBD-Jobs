@@ -1,5 +1,5 @@
-import type { CorrectAnswer, QuestionDifficulty } from '../../../types/questionBank';
-import { SEED_BANGLA_QUESTIONS } from './banglaQuestionsData';
+import type { CorrectAnswer, QuestionDifficulty } from '../../../types/questionBank.js';
+import { SEED_BANGLA_QUESTIONS } from './banglaQuestionsData.js';
 
 export interface SeedQuestionItem {
   id: string;

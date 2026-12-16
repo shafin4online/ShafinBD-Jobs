@@ -106,23 +106,26 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveTabState(tab);
     setSelectedJobForModal(null);
     if (typeof window !== 'undefined') {
-      if (
-        window.location.hash &&
-        !window.location.hash.startsWith('#/question-bank') &&
-        !window.location.hash.startsWith('#question-bank')
-      ) {
-        window.location.hash = '';
-      }
-      // Do not overwrite question-bank sub-routes (e.g. /question-bank/topic)
-      if (
-        tab === 'question-bank' &&
-        (window.location.pathname.startsWith('/question-bank') ||
-          window.location.hash.includes('question-bank'))
-      ) {
+      const currentHash = window.location.hash || '';
+      const hasQuestionBankHash =
+        currentHash.startsWith('#/question-bank') || currentHash.startsWith('#question-bank');
+
+      if (tab === 'question-bank') {
+        const hashPath = hasQuestionBankHash
+          ? `/${currentHash.replace(/^#\/?/, '').replace(/\/+$/, '')}`
+          : '';
+        const targetPath = window.location.pathname.startsWith('/question-bank')
+          ? window.location.pathname.replace(/\/+$/, '')
+          : hashPath || '/question-bank/topic';
+
+        if (window.location.pathname !== targetPath || currentHash) {
+          window.history.replaceState({ tab }, '', targetPath);
+        }
         return;
       }
+
       const targetPath = tab === 'jobs' ? '/' : `/${tab}`;
-      if (window.location.pathname !== targetPath) {
+      if (window.location.pathname !== targetPath || currentHash) {
         window.history.pushState({ tab }, '', targetPath);
       }
     }

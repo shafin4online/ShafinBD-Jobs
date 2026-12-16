@@ -20,8 +20,14 @@ import { getUserFavoriteQuestions } from './favoriteService';
 export interface QuestionQueryParams {
   subjectId?: string;
   topicId?: string;
+  topicIds?: string[];
   subtopicId?: string | null;
   difficulty?: QuestionDifficulty;
+  examCategory?: string;
+  examYear?: string;
+  search?: string;
+  page?: number;
+  includeTotal?: boolean;
   limitCount?: number;
   lastVisible?: string;
   onlyActive?: boolean;
@@ -33,6 +39,7 @@ export interface PaginatedQuestionsResult {
   questions: QuestionBankQuestion[];
   lastVisible?: string;
   hasMore: boolean;
+  totalCount?: number;
 }
 
 function hydrateQuestion(raw: any): QuestionBankQuestion {
@@ -103,8 +110,14 @@ export const getQuestions = async (
     const {
       subjectId,
       topicId,
+      topicIds,
       subtopicId,
       difficulty,
+      examCategory,
+      examYear,
+      search,
+      page,
+      includeTotal,
       limitCount = 30,
       lastVisible,
       onlyActive = true,
@@ -113,8 +126,14 @@ export const getQuestions = async (
     const queryParams = new URLSearchParams();
     if (subjectId) queryParams.set('subjectId', subjectId);
     if (topicId) queryParams.set('topicId', topicId);
+    else if (topicIds && topicIds.length > 0) queryParams.set('topicIds', topicIds.slice(0, 10).join(','));
     if (subtopicId !== undefined) queryParams.set('subtopicId', subtopicId ?? 'null');
     if (difficulty) queryParams.set('difficulty', difficulty);
+    if (examCategory && examCategory !== 'all') queryParams.set('examCategory', examCategory);
+    if (examYear && examYear !== 'all') queryParams.set('examYear', examYear);
+    if (search && search.trim()) queryParams.set('search', search.trim());
+    if (page && page >= 1) queryParams.set('page', String(page));
+    if (includeTotal) queryParams.set('includeTotal', 'true');
     queryParams.set('limitCount', String(limitCount));
     queryParams.set('onlyActive', String(onlyActive));
     if (lastVisible) queryParams.set('lastVisible', lastVisible);
@@ -125,6 +144,7 @@ export const getQuestions = async (
       questions: (data.questions || []).map(hydrateQuestion),
       lastVisible: data.lastVisible || undefined,
       hasMore: Boolean(data.hasMore),
+      ...(typeof data.totalCount === 'number' ? { totalCount: data.totalCount } : {}),
     };
   } catch (error) {
     console.error('Question API read failed:', error);
@@ -188,20 +208,22 @@ export const deleteQuestion = async (
 export const getRandomQuestions = async (params: {
   subjectId?: string;
   topicId?: string;
+  topicIds?: string[];
   subtopicId?: string | null;
   difficulty?: QuestionDifficulty;
   count: number;
   allowLocalFallback?: boolean;
 }): Promise<QuestionBankQuestion[]> => {
-  const { count = 10, subjectId, topicId, subtopicId, difficulty } = params;
+  const { count = 10, subjectId, topicId, topicIds, subtopicId, difficulty } = params;
   const queryParams = new URLSearchParams({
     random: 'true',
     randomSeed: String(Math.random()),
-    limitCount: String(Math.min(Math.max(count, 1), 100)),
+    limitCount: String(Math.min(Math.max(count, 1), 200)),
     onlyActive: 'true',
   });
   if (subjectId) queryParams.set('subjectId', subjectId);
   if (topicId) queryParams.set('topicId', topicId);
+  else if (topicIds && topicIds.length > 0) queryParams.set('topicIds', topicIds.slice(0, 10).join(','));
   if (subtopicId !== undefined) queryParams.set('subtopicId', subtopicId ?? 'null');
   if (difficulty) queryParams.set('difficulty', difficulty);
   try {

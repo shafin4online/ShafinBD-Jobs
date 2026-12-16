@@ -94,6 +94,39 @@ export const getUserFavorites = async (
   }
 };
 
+export const getUserFavoriteCountsByNode = async (
+  userId: string
+): Promise<Record<string, number>> => {
+  if (!userId) return {};
+  try {
+    const favs = await getUserFavorites(userId, 1000);
+    const counts: Record<string, number> = {};
+    for (const fav of favs) {
+      if (fav.subjectId) counts[fav.subjectId] = (counts[fav.subjectId] || 0) + 1;
+      if (fav.topicId) counts[fav.topicId] = (counts[fav.topicId] || 0) + 1;
+      if (fav.subtopicId) counts[fav.subtopicId] = (counts[fav.subtopicId] || 0) + 1;
+    }
+    return counts;
+  } catch {
+    return {};
+  }
+};
+
+export const getUserFavoritesMap = async (
+  userId: string,
+  questionIds: string[]
+): Promise<Record<string, boolean>> => {
+  if (!userId || questionIds.length === 0) return {};
+  try {
+    const checks = await Promise.all(
+      questionIds.slice(0, 60).map(async (id) => [id, await isFavorite(userId, id)] as const)
+    );
+    return Object.fromEntries(checks);
+  } catch {
+    return {};
+  }
+};
+
 /**
  * Fetch full QuestionBankQuestion documents for user favorites
  */

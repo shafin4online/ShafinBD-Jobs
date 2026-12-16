@@ -19,6 +19,7 @@ import {
   Zap,
   Check,
   BarChart3,
+  PieChart,
 } from 'lucide-react';
 import {
   QuizAttempt,
@@ -26,6 +27,7 @@ import {
   CorrectAnswer,
 } from '../../../types/questionBank';
 import { toggleFavorite } from '../services/favoriteService';
+import { QuestionAnalyticsModal } from './QuestionModals';
 
 interface QuizResultViewProps {
   attempt: QuizAttempt;
@@ -48,10 +50,11 @@ export const QuizResultView: React.FC<QuizResultViewProps> = ({
   onOpenAuthModal,
   onViewAnalytics,
 }) => {
-  const [filterMode, setFilterMode] = useState<'all' | 'correct' | 'wrong' | 'skipped'>('all');
+  const [filterMode, setFilterMode] = useState<'all' | 'correct' | 'wrong' | 'answered' | 'skipped'>('all');
   const [expandedExplanations, setExpandedExplanations] = useState<Record<string, boolean>>({});
   const [favoriteMap, setFavoriteMap] = useState<Record<string, boolean>>({});
   const [copiedShareToast, setCopiedShareToast] = useState<boolean>(false);
+  const [analyticsQuestion, setAnalyticsQuestion] = useState<QuizQuestionSnapshot | null>(null);
 
   // Authoritative question list: server-provided snapshot preferred
   const reviewQuestions =
@@ -119,11 +122,12 @@ export const QuizResultView: React.FC<QuizResultViewProps> = ({
     speedColor = 'text-amber-700 bg-amber-50 border-amber-200';
   }
 
-  // Question Filter
+  // Question Filter (5-way Answersheet filter matching LiveMCQ)
   const filteredQuestions = reviewQuestions.filter((q) => {
     const ans = attempt.answers[q.id];
     if (filterMode === 'correct') return ans?.isCorrect;
     if (filterMode === 'wrong') return ans?.selectedAnswer && !ans.isCorrect;
+    if (filterMode === 'answered') return Boolean(ans?.selectedAnswer);
     if (filterMode === 'skipped') return !ans?.selectedAnswer;
     return true;
   });
@@ -368,6 +372,16 @@ export const QuizResultView: React.FC<QuizResultViewProps> = ({
               ভুল ({attempt.wrongAnswers})
             </button>
             <button
+              onClick={() => setFilterMode('answered')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors shrink-0 ${
+                filterMode === 'answered'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-blue-700 hover:bg-blue-50'
+              }`}
+            >
+              উত্তরিত ({attempt.correctAnswers + attempt.wrongAnswers})
+            </button>
+            <button
               onClick={() => setFilterMode('skipped')}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors shrink-0 ${
                 filterMode === 'skipped'
@@ -424,17 +438,27 @@ export const QuizResultView: React.FC<QuizResultViewProps> = ({
                     )}
                   </div>
 
-                  <button
-                    onClick={() => handleToggleFavorite(q)}
-                    className={`p-2 rounded-xl border transition-colors ${
-                      isFav
-                        ? 'border-rose-200 bg-rose-50 text-rose-600'
-                        : 'border-slate-200 text-slate-400 hover:text-rose-500 hover:border-slate-300'
-                    }`}
-                    title={isFav ? 'সংরক্ষিত তালিকা থেকে মুছুন' : 'ফেভারিটে যুক্ত করুন'}
-                  >
-                    <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setAnalyticsQuestion(q)}
+                      className="p-2 rounded-xl border border-slate-200 text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                      title="Question Analytics"
+                    >
+                      <PieChart className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleToggleFavorite(q)}
+                      className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                        isFav
+                          ? 'border-rose-200 bg-rose-50 text-rose-600'
+                          : 'border-slate-200 text-slate-400 hover:text-rose-500 hover:border-slate-300'
+                      }`}
+                      title={isFav ? 'সংরক্ষিত তালিকা থেকে মুছুন' : 'ফেভারিটে যুক্ত করুন'}
+                    >
+                      <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Question Prompt */}
@@ -442,9 +466,9 @@ export const QuizResultView: React.FC<QuizResultViewProps> = ({
                   {q.question}
                 </div>
 
-                {/* Options Review Grid */}
+                {/* Options Review Grid (Green=User Right, Red=User Wrong, Amber=True Correct when Wrong/Skipped) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                  {(['A', 'B', 'C', 'D'] as const).map((optKey) => {
+                  {(['A', 'B', 'C', 'D', 'E'] as const).map((optKey) => {
                     const optText = q.options[optKey];
                     if (!optText) return null;
 
@@ -454,15 +478,18 @@ export const QuizResultView: React.FC<QuizResultViewProps> = ({
                     let optBg = 'bg-slate-50 border-slate-200 text-slate-700';
                     let badgeBg = 'bg-slate-200 text-slate-700';
 
-                    if (isThisCorrect) {
+                    if (isThisCorrect && isThisUserSelected) {
                       optBg = 'bg-emerald-50 border-emerald-500 text-emerald-900 ring-2 ring-emerald-500/20';
                       badgeBg = 'bg-emerald-600 text-white font-bold';
+                    } else if (isThisCorrect && !isThisUserSelected) {
+                      optBg = 'bg-amber-50 border-amber-400 text-amber-950 ring-2 ring-amber-400/25';
+                      badgeBg = 'bg-amber-500 text-white font-bold';
                     } else if (isThisUserSelected && !isThisCorrect) {
                       optBg = 'bg-rose-50 border-rose-400 text-rose-900 ring-2 ring-rose-500/20';
                       badgeBg = 'bg-rose-600 text-white font-bold';
                     }
 
-                    const banglaLetters: Record<CorrectAnswer, string> = { A: 'ক', B: 'খ', C: 'গ', D: 'ঘ' };
+                    const banglaLetters: Record<CorrectAnswer, string> = { A: 'ক', B: 'খ', C: 'গ', D: 'ঘ', E: 'ঙ' };
 
                     return (
                       <div
@@ -476,7 +503,7 @@ export const QuizResultView: React.FC<QuizResultViewProps> = ({
                           <span className="font-medium">{optText}</span>
                         </div>
                         {isThisCorrect && (
-                          <span className="text-xs font-bold text-emerald-700 flex items-center gap-1 shrink-0">
+                          <span className={`text-xs font-bold flex items-center gap-1 shrink-0 ${isThisUserSelected ? 'text-emerald-700' : 'text-amber-700'}`}>
                             <CheckCircle2 className="w-4 h-4" /> সঠিক
                           </span>
                         )}
@@ -524,6 +551,12 @@ export const QuizResultView: React.FC<QuizResultViewProps> = ({
           })}
         </div>
       </div>
+      <QuestionAnalyticsModal
+        isOpen={Boolean(analyticsQuestion)}
+        onClose={() => setAnalyticsQuestion(null)}
+        questionId={analyticsQuestion?.id || ''}
+        questionText={analyticsQuestion?.question || ''}
+      />
     </div>
   );
 };

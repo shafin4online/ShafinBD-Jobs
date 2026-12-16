@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isAdminClaims } from './authorization.ts';
+import { isAdminClaims } from './authorization.js';
 
 test('only a trusted Firebase admin claim authorizes', () => {
   assert.equal(isAdminClaims({ admin: true }), true);

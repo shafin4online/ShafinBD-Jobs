@@ -1,8 +1,8 @@
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
-import { getFirebaseAdminApp, verifyAdminRequest } from '../_lib/firebaseAdmin';
-import { SEED_SUBJECTS, SEED_TOPICS, SEED_QUESTIONS } from '../../src/modules/questionBank/data/seedData';
-import { SEED_BANGLA_QUESTIONS } from '../../src/modules/questionBank/data/banglaQuestionsData';
-import { stripQuestionAnswer } from '../_lib/questionBank';
+import { getFirebaseAdminApp, verifyAdminRequest } from '../_lib/firebaseAdmin.js';
+import { SEED_SUBJECTS, SEED_TOPICS, SEED_QUESTIONS } from '../../src/modules/questionBank/data/seedData.js';
+import { SEED_BANGLA_QUESTIONS } from '../../src/modules/questionBank/data/banglaQuestionsData.js';
+import { stripQuestionAnswer } from '../_lib/questionBank.js';
 
 const QUESTIONS_PER_BATCH = 150;
 
@@ -128,6 +128,7 @@ export default async function questionBankSeedHandler(req: any, res: any) {
     return res.json({ success: true, seeded: true, questionCount: SEED_QUESTIONS.length });
   } catch (error: any) {
     const statusCode = Number(error?.statusCode) || 500;
+    if (statusCode >= 500) console.error('[api/question-bank/seed] Server error:', error);
     return res.status(statusCode).json({ success: false, error: statusCode >= 500 ? 'Sample question bank seeding failed.' : error.message });
   }
 }

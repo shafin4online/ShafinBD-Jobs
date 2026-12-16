@@ -1,11 +1,12 @@
-import { QuestionBankQuestion } from '../../../types/questionBank';
-import { Timestamp } from 'firebase/firestore';
+import type { QuestionBankQuestion } from '../../../types/questionBank.js';
+
+export type SeedBanglaQuestion = Omit<QuestionBankQuestion, 'createdAt' | 'updatedAt'>;
 
 /**
  * Authentic BCS, Primary Teacher & Bank Exam questions mapped to
  * the official Bangla Master Hierarchy (Topics & Subtopics)
  */
-export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
+export const SEED_BANGLA_QUESTIONS: SeedBanglaQuestion[] = [
   // ==========================================
   // ১. বাংলা সাহিত্য - প্রাচীন যুগ (চর্যাপদ)
   // ==========================================
@@ -31,8 +32,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['চর্যাপদ', 'প্রাচীন যুগ', 'হরপ্রসাদ শাস্ত্রী'],
     randomKey: 0.12,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-ancient-2',
@@ -56,8 +55,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['চর্যাপদ', 'সুনীতিকুমার', 'ODBL'],
     randomKey: 0.23,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-ancient-3',
@@ -81,8 +78,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['চর্যাপদ', 'পদসংখ্যা'],
     randomKey: 0.34,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-ancient-4',
@@ -106,8 +101,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['চর্যাপদ', 'লুইপা', 'আদি কবি'],
     randomKey: 0.45,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-ancient-5',
@@ -131,8 +124,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['চর্যাপদ', 'কাহ্নপা'],
     randomKey: 0.56,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-ancient-6',
@@ -156,8 +147,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['চর্যাপদ', 'ভুসুকুপা'],
     randomKey: 0.67,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
 
   // ==========================================
@@ -185,8 +174,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['মঙ্গলকাব্য', 'অন্নদামঙ্গল', 'ভারতচন্দ্র'],
     randomKey: 0.71,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-medieval-2',
@@ -210,8 +197,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['চণ্ডীমঙ্গল', 'মুকুন্দরাম চক্রবর্তী', 'কবিকঙ্কণ'],
     randomKey: 0.78,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-medieval-3',
@@ -235,8 +220,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['শ্রীকৃষ্ণকীর্তন', 'বড়ু চণ্ডীদাস', 'মধ্যযুগ'],
     randomKey: 0.82,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-medieval-4',
@@ -260,8 +243,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['বিদ্যাপতি', 'মৈথিল কোকিল', 'ব্রজবুলি'],
     randomKey: 0.88,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-medieval-5',
@@ -285,8 +266,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['আলাওল', 'পদ্মাবতী', 'আরাকান'],
     randomKey: 0.92,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-medieval-6',
@@ -310,8 +289,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['আব্দুল হাকিম', 'নূরনামা', 'বঙ্গবাণী'],
     randomKey: 0.95,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
 
   // ==========================================
@@ -339,8 +316,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['রবীন্দ্রনাথ', 'নোবেল', 'গীতাঞ্জলি'],
     randomKey: 0.15,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-modern-2',
@@ -364,8 +339,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['রবীন্দ্রনাথ', 'গোরা', 'উপন্যাস'],
     randomKey: 0.28,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-modern-3',
@@ -389,8 +362,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['নজরুল', 'অগ্নিবীণা', 'কাব্যগ্রন্থ'],
     randomKey: 0.38,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-modern-4',
@@ -414,8 +385,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['নজরুল', 'সঞ্চিতা', 'রবীন্দ্রনাথ'],
     randomKey: 0.49,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-modern-5',
@@ -439,8 +408,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['মধুসূদন', 'মেঘনাদবধ কাব্য', 'মহাকাব্য'],
     randomKey: 0.61,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-modern-6',
@@ -464,8 +431,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['বঙ্কিমচন্দ্র', 'দুর্গেশনন্দিনী', 'উপন্যাস'],
     randomKey: 0.73,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-modern-7',
@@ -489,8 +454,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['বিদ্যাসাগর', 'গদ্যের জনক', 'বিরামচিহ্ন'],
     randomKey: 0.81,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
 
   // ==========================================
@@ -518,8 +481,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['বর্ণমালা', 'মাত্রা', 'ধ্বনিতত্ত্ব'],
     randomKey: 0.17,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-grammar-2',
@@ -543,8 +504,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['সন্ধি', 'স্বরসন্ধি', 'ব্যাকরণ'],
     randomKey: 0.29,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-grammar-3',
@@ -568,8 +527,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['সন্ধি', 'নিপাতনে সিদ্ধ'],
     randomKey: 0.39,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-grammar-4',
@@ -593,8 +550,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['ণত্ব-ষত্ব বিধান', 'বানান'],
     randomKey: 0.51,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
 
   // ==========================================
@@ -622,8 +577,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['শব্দ সম্ভার', 'পর্তুগিজ', 'শব্দের উৎস'],
     randomKey: 0.63,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-grammar-6',
@@ -647,8 +600,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['সমাস', 'অব্যয়ীভাব', 'উপসর্গ'],
     randomKey: 0.76,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-grammar-7',
@@ -672,8 +623,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['সমাস', 'উপপদ তৎপুরুষ'],
     randomKey: 0.84,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
 
   // ==========================================
@@ -701,8 +650,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['কারক', 'অপাদান কারক', 'বিভক্তি'],
     randomKey: 0.89,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-grammar-9',
@@ -726,8 +673,6 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['কারক', 'কর্তৃকারক', 'বিভক্তি'],
     randomKey: 0.94,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
   {
     id: 'bq-grammar-10',
@@ -751,7 +696,5 @@ export const SEED_BANGLA_QUESTIONS: QuestionBankQuestion[] = [
     tags: ['বাক্য', 'আকাঙ্ক্ষা', 'আসত্তি', 'যোগ্যতা'],
     randomKey: 0.98,
     isActive: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
   },
 ];

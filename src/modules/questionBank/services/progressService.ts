@@ -1,6 +1,8 @@
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
   runTransaction,
   increment,
   Timestamp,
@@ -10,6 +12,9 @@ import {
   QuestionBankQuestion,
   QuestionProgress,
   SubjectProgressStats,
+  NodeProgressStats,
+  QuestionCommunityStats,
+  QuestionReportInput,
   CorrectAnswer,
 } from '../../../types/questionBank';
 
@@ -99,6 +104,171 @@ export const revealQuestionAnswer = async (
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.success) throw new Error(data.error || 'Could not reveal the answer.');
   return data;
+};
+
+export const revealQuestionAnswersBatch = async (
+  questionIds: string[]
+): Promise<Record<string, { correctAnswer: CorrectAnswer; explanation: string }>> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('উত্তর দেখার জন্য অনুগ্রহ করে সাইন ইন করুন।');
+  if (questionIds.length === 0) return {};
+  const response = await fetch('/api/question-bank/practice-check', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await currentUser.getIdToken()}`,
+    },
+    body: JSON.stringify({ action: 'reveal_batch', questionIds: questionIds.slice(0, 60) }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) throw new Error(data.error || 'উত্তরগুলো লোড করা যায়নি।');
+  return data.solutions || {};
+};
+
+export const markQuestionsReadBatch = async (
+  questionIds: string[],
+  read = true
+): Promise<{ changedCount: number; read: boolean }> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('পড়ার অগ্রগতি সংরক্ষণ করতে অনুগ্রহ করে সাইন ইন করুন।');
+  if (questionIds.length === 0) return { changedCount: 0, read };
+  const response = await fetch('/api/question-bank/practice-check', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await currentUser.getIdToken()}`,
+    },
+    body: JSON.stringify({ action: 'mark_read', questionIds: questionIds.slice(0, 60), read }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) throw new Error(data.error || 'অগ্রগতি সংরক্ষণ করা যায়নি।');
+  return { changedCount: Number(data.changedCount || 0), read: Boolean(data.read) };
+};
+
+export const getQuestionCommunityStats = async (
+  questionId: string
+): Promise<QuestionCommunityStats> => {
+  const response = await fetch(`/api/question-bank/analytics?questionId=${encodeURIComponent(questionId)}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success || !data.stats) {
+    return {
+      questionId,
+      totalRespondents: 0,
+      correctCount: 0,
+      wrongCount: 0,
+      unansweredCount: 0,
+      optionCounts: { A: 0, B: 0, C: 0, D: 0, E: 0 },
+    };
+  }
+  return data.stats as QuestionCommunityStats;
+};
+
+export const saveQuestionNote = async (questionId: string, noteText: string): Promise<void> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('নোট সংরক্ষণ করতে সাইন ইন করুন।');
+  const response = await fetch('/api/question-bank/analytics', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await currentUser.getIdToken()}`,
+    },
+    body: JSON.stringify({ action: 'save_note', questionId, noteText }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) throw new Error(data.error || 'নোট সংরক্ষণ করা যায়নি।');
+};
+
+export const getQuestionNotesBatch = async (questionIds: string[]): Promise<Record<string, string>> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser || questionIds.length === 0) return {};
+  try {
+    const response = await fetch('/api/question-bank/analytics', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${await currentUser.getIdToken()}`,
+      },
+      body: JSON.stringify({ action: 'get_notes', questionIds: questionIds.slice(0, 100) }),
+    });
+    const data = await response.json().catch(() => ({}));
+    return response.ok && data.success ? data.notes || {} : {};
+  } catch {
+    return {};
+  }
+};
+
+export const submitQuestionReport = async (input: QuestionReportInput): Promise<void> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('রিপোর্ট করতে সাইন ইন করুন।');
+  const response = await fetch('/api/question-bank/analytics', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await currentUser.getIdToken()}`,
+    },
+    body: JSON.stringify({ action: 'report', ...input }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) throw new Error(data.error || 'রিপোর্ট পাঠানো যায়নি।');
+};
+
+export const getAllUserNodeStats = async (
+  userId: string
+): Promise<Record<string, NodeProgressStats>> => {
+  if (!userId) return {};
+  try {
+    const [nodeSnap, subjectSnap] = await Promise.all([
+      getDocs(collection(db, 'users', userId, 'nodeStats')),
+      getDocs(collection(db, 'users', userId, 'progressStats')),
+    ]);
+    const map: Record<string, NodeProgressStats> = {};
+    subjectSnap.forEach((d) => {
+      const data = d.data() as SubjectProgressStats;
+      map[d.id] = {
+        nodeId: d.id,
+        viewedCount: Math.max(0, Number(data.viewedCount || 0)),
+        favoriteCount: 0,
+        answeredCount: Math.max(0, Number(data.answeredCount || 0)),
+        correctCount: Math.max(0, Number(data.correctCount || 0)),
+        wrongCount: Math.max(0, Number((data.answeredCount || 0) - (data.correctCount || 0))),
+      };
+    });
+    nodeSnap.forEach((d) => {
+      const data = d.data() as Partial<NodeProgressStats>;
+      const prev = map[d.id];
+      map[d.id] = {
+        nodeId: d.id,
+        viewedCount: Math.max(prev?.viewedCount || 0, Number(data.viewedCount || 0)),
+        favoriteCount: Math.max(0, Number(data.favoriteCount || 0)),
+        answeredCount: Math.max(prev?.answeredCount || 0, Number(data.answeredCount || 0)),
+        correctCount: Math.max(prev?.correctCount || 0, Number(data.correctCount || 0)),
+        wrongCount: Math.max(prev?.wrongCount || 0, Number(data.wrongCount || 0)),
+      };
+    });
+    return map;
+  } catch (error) {
+    console.warn('Could not load nodeStats:', error);
+    return {};
+  }
+};
+
+export const getUserQuestionProgressBatch = async (
+  userId: string,
+  questionIds: string[]
+): Promise<Record<string, QuestionProgress>> => {
+  if (!userId || questionIds.length === 0) return {};
+  try {
+    const docs = await Promise.all(
+      questionIds.slice(0, 60).map((id) => getDoc(doc(db, 'users', userId, 'questionProgress', id)))
+    );
+    const map: Record<string, QuestionProgress> = {};
+    for (const snap of docs) {
+      if (snap.exists()) map[snap.id] = snap.data() as QuestionProgress;
+    }
+    return map;
+  } catch {
+    return {};
+  }
 };
 
 /**

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveAnswerKey, stripQuestionAnswer } from './questionBank.ts';
+import { resolveAnswerKey, stripQuestionAnswer } from './questionBank.js';
 
 test('public question projection removes correct answer and explanation', () => {
   const publicQuestion = stripQuestionAnswer({ id: 'q1', question: 'Prompt', correctAnswer: 'B', explanation: 'Private' });

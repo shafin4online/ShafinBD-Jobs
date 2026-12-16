@@ -56,6 +56,12 @@ export const QuizPlayerView: React.FC<QuizPlayerViewProps> = ({
   const [markedQuestionIds, setMarkedQuestionIds] = useState<string[]>([]);
   const [showPalette, setShowPalette] = useState<boolean>(false);
   const [paletteFilter, setPaletteFilter] = useState<'all' | 'answered' | 'unanswered' | 'marked'>('all');
+  const [scrollFilter, setScrollFilter] = useState<'all' | 'answered' | 'unanswered'>('all');
+  const [showScrollFilterModal, setShowScrollFilterModal] = useState<boolean>(false);
+  const [layoutMode, setLayoutMode] = useState<'scrollable' | 'single'>(
+    config.layoutMode || 'single'
+  );
+  const lockOnSelect = Boolean(config.lockOnSelect);
 
   // Submit Modal & Completion State
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
@@ -110,25 +116,32 @@ export const QuizPlayerView: React.FC<QuizPlayerViewProps> = ({
   const unansweredCount = questions.length - answeredCount;
   const markedCount = markedQuestionIds.length;
 
-  // Answer selection handler with incremental auto-saving
-  const handleSelectOption = (optionKey: CorrectAnswer) => {
-    if (!currentQuestion) return;
-    const timeSpent = (userAnswers[currentQuestion.id]?.timeSpentSeconds || 0) + 1;
+  // Answer selection handler with incremental auto-saving & optional OMR 1-click lock
+  const handleSelectOptionForQuestion = (questionId: string, optionKey: CorrectAnswer | null) => {
+    if (lockOnSelect && userAnswers[questionId]?.selectedAnswer) {
+      return;
+    }
+    const timeSpent = (userAnswers[questionId]?.timeSpentSeconds || 0) + 1;
     setUserAnswers((prev) => ({
       ...prev,
-      [currentQuestion.id]: {
+      [questionId]: {
         selectedAnswer: optionKey,
         timeSpentSeconds: timeSpent,
       },
     }));
 
     if (userId && initialAttempt.id) {
-      saveQuizAnswer(userId, initialAttempt.id, currentQuestion.id, optionKey, timeSpent);
+      saveQuizAnswer(userId, initialAttempt.id, questionId, optionKey, timeSpent);
     }
   };
 
-  const handleClearAnswer = () => {
+  const handleSelectOption = (optionKey: CorrectAnswer) => {
     if (!currentQuestion) return;
+    handleSelectOptionForQuestion(currentQuestion.id, optionKey);
+  };
+
+  const handleClearAnswer = () => {
+    if (!currentQuestion || lockOnSelect) return;
     setUserAnswers((prev) => ({
       ...prev,
       [currentQuestion.id]: {
@@ -241,6 +254,263 @@ export const QuizPlayerView: React.FC<QuizPlayerViewProps> = ({
     if (paletteFilter === 'marked') return isMarked;
     return true;
   });
+
+  const filteredScrollQuestions = questions
+    .map((q, idx) => ({ q, idx }))
+    .filter(({ q }) => {
+      const hasAns = Boolean(userAnswers[q.id]?.selectedAnswer);
+      if (scrollFilter === 'answered') return hasAns;
+      if (scrollFilter === 'unanswered') return !hasAns;
+      return true;
+    });
+
+  const getBanglaLetter = (k: CorrectAnswer) => {
+    if (k === 'A') return 'ক';
+    if (k === 'B') return 'খ';
+    if (k === 'C') return 'গ';
+    if (k === 'D') return 'ঘ';
+    return 'ঙ';
+  };
+
+  if (layoutMode === 'scrollable') {
+    return (
+      <div className="max-w-4xl mx-auto space-y-4 pb-16 text-slate-800">
+        {/* Sticky Exam Header */}
+        <div className="sticky top-2 z-30 bg-white/95 backdrop-blur-sm rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-md flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowScrollFilterModal(true)}
+              className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer"
+            >
+              {scrollFilter === 'all'
+                ? 'All Questions'
+                : scrollFilter === 'answered'
+                ? 'Answered'
+                : 'Unanswered'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutMode('single')}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+            >
+              ফোকাস ভিউ
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs sm:text-sm font-extrabold text-slate-700">
+              {answeredCount} of {questions.length}
+            </span>
+
+            {initialDuration > 0 ? (
+              <div
+                className={`px-3 py-1.5 rounded-xl border flex items-center gap-1.5 font-mono text-xs sm:text-sm font-black ${
+                  timeRemaining < 60
+                    ? 'bg-rose-50 border-rose-300 text-rose-600 animate-pulse'
+                    : 'bg-blue-50 border-blue-200 text-blue-800'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>{formatTime(timeRemaining)}</span>
+              </div>
+            ) : (
+              <div className="px-3 py-1.5 rounded-xl bg-slate-100 font-mono text-xs font-bold text-slate-600">
+                {formatTime(secondsElapsed)}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowSubmitModal(true)}
+              className="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-extrabold shadow-xs cursor-pointer"
+            >
+              Submit
+            </button>
+
+            <button
+              type="button"
+              onClick={handleAbandon}
+              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
+              title="পরীক্ষা ত্যাগ করুন"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Quiz Info Banner */}
+        <div className="px-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+          <div className="font-extrabold text-slate-900 text-sm sm:text-base">
+            {config.title || 'Random Quiz'}
+          </div>
+          <div className="flex items-center gap-2">
+            {lockOnSelect && (
+              <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-800 font-bold text-[11px]">
+                OMR লক সক্রিয়
+              </span>
+            )}
+            <span className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[11px]">
+              নেগেটিভ: -{config.negativeMarkingPerWrong ?? 0}
+            </span>
+          </div>
+        </div>
+
+        {/* All Questions Scrollable List */}
+        <div className="space-y-3.5">
+          {filteredScrollQuestions.map(({ q, idx }) => {
+            const selected = userAnswers[q.id]?.selectedAnswer || null;
+            const isLocked = lockOnSelect && Boolean(selected);
+            const optKeys = (['A', 'B', 'C', 'D', 'E'] as CorrectAnswer[]).filter((k) =>
+              Boolean(q.options?.[k])
+            );
+
+            return (
+              <div
+                key={q.id}
+                className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-3.5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-relaxed">
+                    <span className="text-blue-700 font-extrabold mr-1.5">{idx + 1})</span>
+                    {q.question}
+                  </h3>
+                  {!lockOnSelect && selected && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectOptionForQuestion(q.id, null)}
+                      className="text-[11px] font-bold text-slate-400 hover:text-rose-600 shrink-0 cursor-pointer"
+                    >
+                      মুছুন
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {optKeys.map((key) => {
+                    const isPicked = selected === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => handleSelectOptionForQuestion(q.id, key)}
+                        className={`w-full flex items-center gap-2.5 p-3 rounded-xl border text-left text-xs sm:text-sm font-semibold transition-all ${
+                          isPicked
+                            ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                            : isLocked
+                            ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+                            : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 rounded-lg text-xs font-extrabold flex items-center justify-center shrink-0 ${
+                            isPicked ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {getBanglaLetter(key)}
+                        </span>
+                        <span className="leading-snug">{q.options[key]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Filter By Modal */}
+        {showScrollFilterModal && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+            onClick={() => setShowScrollFilterModal(false)}
+          >
+            <div
+              className="bg-white rounded-2xl border border-slate-200 p-5 w-full max-w-xs shadow-2xl space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-base font-extrabold text-slate-900">Filter By</h3>
+              {(
+                [
+                  { id: 'all', label: `All Questions (${questions.length})` },
+                  { id: 'answered', label: `Answered (${answeredCount})` },
+                  { id: 'unanswered', label: `Unanswered (${unansweredCount})` },
+                ] as const
+              ).map((opt) => (
+                <label
+                  key={opt.id}
+                  className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-bold cursor-pointer ${
+                    scrollFilter === opt.id
+                      ? 'bg-blue-50 border-blue-500 text-blue-900'
+                      : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="scroll-quiz-filter"
+                    checked={scrollFilter === opt.id}
+                    onChange={() => {
+                      setScrollFilter(opt.id);
+                      setShowScrollFilterModal(false);
+                    }}
+                    className="accent-blue-600"
+                  />
+                  <span>{opt.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Submit Warning Modal */}
+        {showSubmitModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 w-full max-w-sm shadow-2xl space-y-4">
+              <div className="flex items-center gap-2 text-amber-600">
+                <AlertTriangle className="w-6 h-6 shrink-0" />
+                <h3 className="text-lg font-black text-slate-900">Warning!</h3>
+              </div>
+              <p className="text-sm text-slate-600">আপনি কি পরীক্ষাটি জমা দিতে নিশ্চিত?</p>
+              <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-xl p-3 border border-slate-200/80">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500">মোট</div>
+                  <div className="text-lg font-black text-slate-900">{questions.length}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-emerald-600">উত্তর দেওয়া</div>
+                  <div className="text-lg font-black text-emerald-700">{answeredCount}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-rose-600">অনুত্তরিত</div>
+                  <div className="text-lg font-black text-rose-600">{unansweredCount}</div>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setShowSubmitModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  No
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={executeSubmit}
+                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                >
+                  {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Yes, Submit</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-4 pb-12 animate-fade-in text-slate-800">
@@ -379,21 +649,25 @@ export const QuizPlayerView: React.FC<QuizPlayerViewProps> = ({
             {currentQuestion.question}
           </div>
 
-          {/* 4 Interactive Selectable Options */}
+          {/* Interactive Selectable Options */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-            {(['A', 'B', 'C', 'D'] as const).map((optKey) => {
+            {(['A', 'B', 'C', 'D', 'E'] as const).map((optKey) => {
               const optText = currentQuestion.options[optKey];
               if (!optText) return null;
 
               const isSelected = currentAnswer === optKey;
-              const banglaLetters: Record<CorrectAnswer, string> = { A: 'ক', B: 'খ', C: 'গ', D: 'ঘ' };
+              const isLockedOption = lockOnSelect && Boolean(currentAnswer);
+              const banglaLetters: Record<CorrectAnswer, string> = { A: 'ক', B: 'খ', C: 'গ', D: 'ঘ', E: 'ঙ' };
 
               return (
                 <button
                   key={optKey}
                   type="button"
+                  disabled={isLockedOption}
                   onClick={() => handleSelectOption(optKey)}
-                  className={`p-4 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer ${
+                  className={`p-4 rounded-xl border text-left flex items-start gap-3 transition-all ${
+                    isLockedOption && !isSelected ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                  } ${
                     isSelected
                       ? 'border-emerald-600 bg-emerald-50/80 ring-2 ring-emerald-500/20 text-emerald-950 font-medium'
                       : 'border-slate-200 hover:border-emerald-300 hover:bg-slate-50 bg-white text-slate-700'

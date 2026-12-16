@@ -1,6 +1,6 @@
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { getFirebaseAdminApp, verifyFirebaseRequest } from './_lib/firebaseAdmin';
-import { resolveAnswerKey } from './_lib/questionBank';
+import { getFirebaseAdminApp, verifyFirebaseRequest } from './_lib/firebaseAdmin.js';
+import { resolveAnswerKey } from './_lib/questionBank.js';
 
 /**
  * Server-Authoritative Quiz Submit Handler
@@ -309,10 +309,29 @@ export default async function quizSubmitHandler(req: any, res: any) {
         },
         { merge: true }
       );
+
+      // Update global community Question Analytics stats (questionStats/{questionId})
+      const communityStatsDoc = db.collection('questionStats').doc(q.id);
+      const communityPatch: Record<string, unknown> = {
+        questionId: q.id,
+        totalRespondents: FieldValue.increment(1),
+        updatedAt: completedAtTimestamp,
+      };
+      if (!ans.selectedAnswer) {
+        communityPatch.unansweredCount = FieldValue.increment(1);
+      } else if (ans.isCorrect) {
+        communityPatch.correctCount = FieldValue.increment(1);
+        communityPatch[`optionCounts.${ans.selectedAnswer}`] = FieldValue.increment(1);
+      } else {
+        communityPatch.wrongCount = FieldValue.increment(1);
+        communityPatch[`optionCounts.${ans.selectedAnswer}`] = FieldValue.increment(1);
+      }
+      batch.set(communityStatsDoc, communityPatch, { merge: true });
     }
 
-    // 6c. Increment Subject Stats by exact net delta
+    // 6c. Increment Subject Stats & per-node Node Stats by exact net delta
     const statsCol = userCol.collection('progressStats');
+    const nodeStatsCol = userCol.collection('nodeStats');
     for (const [subjectId, deltas] of Object.entries(subjectDeltaMap)) {
       if (deltas.viewed > 0 || deltas.answered > 0 || deltas.correct !== 0) {
         const statsDoc = statsCol.doc(subjectId);
@@ -320,6 +339,17 @@ export default async function quizSubmitHandler(req: any, res: any) {
           statsDoc,
           {
             subjectId,
+            viewedCount: FieldValue.increment(deltas.viewed),
+            answeredCount: FieldValue.increment(deltas.answered),
+            correctCount: FieldValue.increment(deltas.correct),
+            updatedAt: completedAtTimestamp,
+          },
+          { merge: true }
+        );
+        batch.set(
+          nodeStatsCol.doc(subjectId),
+          {
+            nodeId: subjectId,
             viewedCount: FieldValue.increment(deltas.viewed),
             answeredCount: FieldValue.increment(deltas.answered),
             correctCount: FieldValue.increment(deltas.correct),

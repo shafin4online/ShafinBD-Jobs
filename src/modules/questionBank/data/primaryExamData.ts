@@ -1,4 +1,4 @@
-import { JobSolutionExam } from '../../../types/jobSolution';
+import type { JobSolutionExam } from '../../../types/jobSolution.js';
 
 export const PRIMARY_EXAM_ARCHIVES: JobSolutionExam[] = [
   // Primary 2024 Phase 3 (Dhaka & Chittagong)

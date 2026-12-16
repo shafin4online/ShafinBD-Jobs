@@ -1,4 +1,4 @@
-import { ALL_JOB_SOLUTION_EXAMS, JOB_SOLUTION_CATEGORIES } from '../../src/modules/questionBank/data/jobSolutionsData';
+import { ALL_JOB_SOLUTION_EXAMS, JOB_SOLUTION_CATEGORIES } from '../../src/modules/questionBank/data/jobSolutionsData.js';
 
 function publicExam(exam: any) {
   return {

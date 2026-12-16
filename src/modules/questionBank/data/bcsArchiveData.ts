@@ -1,4 +1,4 @@
-import { JobSolutionExam } from '../../../types/jobSolution';
+import type { JobSolutionExam } from '../../../types/jobSolution.js';
 
 export const BCS_ARCHIVE_EXAMS: JobSolutionExam[] = [
   // 46th BCS (2024)

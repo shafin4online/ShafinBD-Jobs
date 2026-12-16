@@ -1,5 +1,5 @@
 import { getAuth } from 'firebase-admin/auth';
-import { getFirebaseAdminApp } from '../api/_lib/firebaseAdmin.ts';
+import { getFirebaseAdminApp } from '../api/_lib/firebaseAdmin.js';
 
 function readArguments(args: string[]) {
   const uidIndex = args.indexOf('--uid');

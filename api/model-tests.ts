@@ -1,6 +1,6 @@
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
-import { getFirebaseAdminApp, verifyAdminRequest, verifyFirebaseRequest } from './_lib/firebaseAdmin';
-import { resolveAnswerKey, stripQuestionAnswer, VALID_ANSWER_KEYS } from './_lib/questionBank';
+import { getFirebaseAdminApp, verifyAdminRequest, verifyFirebaseRequest } from './_lib/firebaseAdmin.js';
+import { resolveAnswerKey, stripQuestionAnswer } from './_lib/questionBank.js';
 
 const CATEGORIES = new Set(['bcs', 'primary', 'bank', 'ntrca', 'admission', 'special']);
 const ANSWERS = new Set(['A', 'B', 'C', 'D']);
@@ -370,6 +370,7 @@ export default async function modelTestsHandler(req: any, res: any) {
     return res.status(400).json({ success: false, error: 'Unsupported model-test action.' });
   } catch (error: any) {
     const status = Number(error?.statusCode) || 500;
+    if (status >= 500) console.error('[api/model-tests] Server error:', error);
     return res.status(status).json({ success: false, error: status >= 500 ? 'Model-test service is temporarily unavailable.' : error.message });
   }
 }

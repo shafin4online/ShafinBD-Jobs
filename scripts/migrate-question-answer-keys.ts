@@ -1,9 +1,9 @@
 import { mkdir, open, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { getFirebaseAdminApp } from '../api/_lib/firebaseAdmin';
-import { resolveAnswerKey, stripQuestionAnswer } from '../api/_lib/questionBank';
+import { getFirebaseAdminApp } from '../api/_lib/firebaseAdmin.js';
+import { resolveAnswerKey, stripQuestionAnswer } from '../api/_lib/questionBank.js';
 import { Timestamp, getFirestore } from 'firebase-admin/firestore';
-import { documentMatchesBackupState } from './migrationBackup.ts';
+import { documentMatchesBackupState } from './migrationBackup.js';
 
 type Mutation = {
   ref: FirebaseFirestore.DocumentReference;

@@ -1,8 +1,16 @@
 import { FieldPath, FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
-import { getFirebaseAdminApp, verifyAdminRequest } from '../_lib/firebaseAdmin';
-import { resolveAnswerKey, stripQuestionAnswer, VALID_ANSWER_KEYS } from '../_lib/questionBank';
+import { getFirebaseAdminApp, verifyAdminRequest } from '../_lib/firebaseAdmin.js';
+import { resolveAnswerKey, stripQuestionAnswer, VALID_ANSWER_KEYS } from '../_lib/questionBank.js';
 
-const MAX_PAGE_SIZE = 100;
+const MAX_PAGE_SIZE = 200;
+
+function normalizeBanglaSearch(text: string): string {
+  return String(text || '')
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .toLowerCase()
+    .trim();
+}
 
 function serializeQuestion(id: string, data: Record<string, any>, answer?: { correctAnswer: string; explanation: string } | null) {
   const safe = stripQuestionAnswer(data);
@@ -16,6 +24,19 @@ function getPublicFilters(db: FirebaseFirestore.Firestore, queryParams: URLSearc
   for (const field of filterFields) {
     const value = queryParams.get(field);
     if (value) query = query.where(field, '==', value);
+  }
+  if (!queryParams.get('topicId') && queryParams.get('topicIds')) {
+    const topicIds = [...new Set(
+      String(queryParams.get('topicIds') || '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => id && !id.includes('/'))
+    )].slice(0, 10);
+    if (topicIds.length === 1) {
+      query = query.where('topicId', '==', topicIds[0]);
+    } else if (topicIds.length > 1) {
+      query = query.where('topicId', 'in', topicIds);
+    }
   }
   if (queryParams.has('subtopicId')) {
     const value = queryParams.get('subtopicId');
@@ -229,23 +250,74 @@ export default async function questionBankQuestionsHandler(req: any, res: any) {
     if (rawIds) {
       const ids = [...new Set(rawIds.split(',').filter((id) => id && !id.includes('/')))].slice(0, 100);
       const docs = await Promise.all(ids.map((id) => db.collection('questions').doc(id).get()));
-      const questions = await Promise.all(docs.filter((snapshot) => snapshot.exists).map(async (snapshot) => {
-        const data = snapshot.data() as Record<string, any>;
-        const answer = includeAnswers ? await getAnswer(db, snapshot.id, data) : null;
-        return serializeQuestion(snapshot.id, data, answer);
-      }));
+      const questions = await Promise.all(
+        docs
+          .filter((snapshot) => snapshot.exists && (includeAnswers || snapshot.data()?.isActive !== false))
+          .map(async (snapshot) => {
+            const data = snapshot.data() as Record<string, any>;
+            const answer = includeAnswers ? await getAnswer(db, snapshot.id, data) : null;
+            return serializeQuestion(snapshot.id, data, answer);
+          })
+      );
       return res.json({ questions, hasMore: false, lastVisible: null });
     }
 
     const limitValue = Number(params.get('limitCount') || 30);
     const pageSize = Number.isInteger(limitValue) ? Math.min(Math.max(limitValue, 1), MAX_PAGE_SIZE) : 30;
     const onlyActive = !includeAnswers || params.get('onlyActive') !== 'false';
+    const searchQuery = normalizeBanglaSearch(params.get('search') || '');
+    const examCategoryFilter = normalizeBanglaSearch(params.get('examCategory') || '');
+    const examYearParam = params.get('examYear');
+    const examYearFilter = examYearParam && examYearParam !== 'all' ? Number(examYearParam) : null;
+    const includeTotal = params.get('includeTotal') === 'true';
+    const pageParam = Number(params.get('page') || 0);
     let base = getPublicFilters(db, params, onlyActive);
     let docs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
     let hasMore = false;
+    let totalCount: number | undefined;
 
-    if (params.get('random') === 'true') {
-      const seed = Math.min(Math.max(Number(params.get('randomSeed') || Math.random()), 0), 0.999999999);
+    if (searchQuery || examCategoryFilter || (examYearFilter && Number.isInteger(examYearFilter))) {
+      // Smart Search & multi-filter scan across the scoped active set (bounded for cost safety)
+      const scanLimit = searchQuery ? 1200 : 600;
+      const scanSnap = await base.orderBy('createdAt', 'desc').limit(scanLimit).get();
+      const matched = scanSnap.docs.filter((snapshot) => {
+        const d = snapshot.data() as Record<string, any>;
+        if (examYearFilter && Number(d.examYear) !== examYearFilter) return false;
+        if (examCategoryFilter && examCategoryFilter !== 'all') {
+          const catBlob = normalizeBanglaSearch(
+            [d.source, d.examName, ...(Array.isArray(d.tags) ? d.tags : [])].filter(Boolean).join(' ')
+          );
+          if (!catBlob.includes(examCategoryFilter)) return false;
+        }
+        if (searchQuery) {
+          const textBlob = normalizeBanglaSearch(
+            [
+              d.question,
+              d.options?.A,
+              d.options?.B,
+              d.options?.C,
+              d.options?.D,
+              d.options?.E,
+              d.examName,
+              d.source,
+              ...(Array.isArray(d.tags) ? d.tags : []),
+            ]
+              .filter(Boolean)
+              .join(' ')
+          );
+          if (!textBlob.includes(searchQuery)) return false;
+        }
+        return true;
+      });
+      totalCount = matched.length;
+      const currentPage = pageParam >= 1 ? pageParam : 1;
+      const start = (currentPage - 1) * pageSize;
+      docs = matched.slice(start, start + pageSize);
+      hasMore = start + pageSize < matched.length;
+    } else if (params.get('random') === 'true') {
+      const parsedSeed = Number(params.get('randomSeed'));
+      const rawSeed = Number.isFinite(parsedSeed) ? parsedSeed : Math.random();
+      const seed = Math.min(Math.max(rawSeed, 0), 0.999999999);
       const first = await base.where('randomKey', '>=', seed).orderBy('randomKey', 'asc').limit(pageSize).get();
       docs = first.docs;
       if (docs.length < pageSize) {
@@ -253,12 +325,25 @@ export default async function questionBankQuestionsHandler(req: any, res: any) {
         docs = [...docs, ...second.docs];
       }
     } else {
+      if (includeTotal) {
+        try {
+          const countSnap = await base.count().get();
+          totalCount = countSnap.data().count;
+        } catch {
+          // Optional total count fallback
+        }
+      }
       const cursorId = decodeCursor(params.get('lastVisible'));
       if (params.has('lastVisible') && !cursorId) return res.status(400).json({ success: false, error: 'Invalid page cursor.' });
       let pageQuery = base.orderBy('createdAt', 'desc').orderBy(FieldPath.documentId(), 'desc');
       if (cursorId) {
         const cursorSnap = await db.collection('questions').doc(cursorId).get();
         if (cursorSnap.exists) pageQuery = pageQuery.startAfter(cursorSnap);
+      } else if (pageParam > 1) {
+        const offset = (pageParam - 1) * pageSize;
+        if (offset <= 5000) {
+          pageQuery = pageQuery.offset(offset);
+        }
       }
       const page = await pageQuery.limit(pageSize + 1).get();
       hasMore = page.docs.length > pageSize;
@@ -271,9 +356,10 @@ export default async function questionBankQuestionsHandler(req: any, res: any) {
       return serializeQuestion(snapshot.id, data, answer);
     }));
     const lastVisible = docs.length ? Buffer.from(docs[docs.length - 1].id, 'utf8').toString('base64url') : null;
-    return res.json({ questions, hasMore, lastVisible });
+    return res.json({ questions, hasMore, lastVisible, ...(totalCount !== undefined ? { totalCount } : {}) });
   } catch (error: any) {
     const statusCode = Number(error?.statusCode) || 500;
+    if (statusCode >= 500) console.error('[api/question-bank/questions] Server error:', error);
     return res.status(statusCode).json({ success: false, error: statusCode >= 500 ? 'Question data is temporarily unavailable.' : error.message });
   }
 }

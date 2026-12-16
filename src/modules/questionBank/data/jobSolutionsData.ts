@@ -1,7 +1,7 @@
-import { JobSolutionExam, JobSolutionCategory } from '../../../types/jobSolution';
-import { BCS_ARCHIVE_EXAMS } from './bcsArchiveData';
-import { PRIMARY_EXAM_ARCHIVES } from './primaryExamData';
-import { BANK_EXAM_ARCHIVES } from './bankJobData';
+import type { JobSolutionExam, JobSolutionCategory } from '../../../types/jobSolution.js';
+import { BCS_ARCHIVE_EXAMS } from './bcsArchiveData.js';
+import { PRIMARY_EXAM_ARCHIVES } from './primaryExamData.js';
+import { BANK_EXAM_ARCHIVES } from './bankJobData.js';
 
 export const JOB_SOLUTION_CATEGORIES: Record<JobSolutionCategory, string> = {
   bcs: '১০ম-৪৬তম বিসিএস প্রিলিমিনারি',

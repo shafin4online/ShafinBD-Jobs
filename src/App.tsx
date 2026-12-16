@@ -76,6 +76,20 @@ const MainContent: React.FC = () => {
         pathname === '/questions' ||
         pathname === '/job-solutions'
       ) {
+        // Strip legacy #/question-bank/... hash so address bar always shows clean pathname
+        if (newHash.startsWith('#/question-bank') || newHash.startsWith('#question-bank')) {
+          const hashPath = `/${newHash.replace(/^#\/?/, '').replace(/\/+$/, '')}`;
+          const cleanPath =
+            pathname.startsWith('/question-bank') && pathname.length >= hashPath.length
+              ? pathname.replace(/\/+$/, '')
+              : hashPath;
+          try {
+            window.history.replaceState({ qbUrl: cleanPath }, '', `${cleanPath}${window.location.search}`);
+            setCurrentHash('');
+          } catch {
+            // Safe ignore
+          }
+        }
         if (activeTab !== 'question-bank') {
           setActiveTab('question-bank');
         }

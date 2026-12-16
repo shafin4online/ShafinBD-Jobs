@@ -1,4 +1,4 @@
-import { JobSolutionExam } from '../../../types/jobSolution';
+import type { JobSolutionExam } from '../../../types/jobSolution.js';
 
 export const BANK_EXAM_ARCHIVES: JobSolutionExam[] = [
   // 1. Bangladesh Bank Assistant Director (AD) 2023

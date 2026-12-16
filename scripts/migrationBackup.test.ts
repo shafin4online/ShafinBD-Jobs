@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Timestamp } from 'firebase-admin/firestore';
-import { documentMatchesBackupState, documentMatchesExpected } from './migrationBackup.ts';
+import { documentMatchesBackupState, documentMatchesExpected } from './migrationBackup.js';
 
 test('rollback comparison normalizes Dates to Firestore Timestamps and ignores object key order', () => {
   const date = new Date('2025-01-02T03:04:05.006Z');

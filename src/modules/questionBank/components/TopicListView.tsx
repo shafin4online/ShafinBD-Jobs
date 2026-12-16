@@ -34,6 +34,10 @@ import {
   navigateToQuestionBankUrl
 } from '../utils/questionBankRouter';
 import { getSubtopicsByTopic } from '../services/subtopicService';
+import {
+  resolveBanglaNodeQuestionCount,
+  resolveBanglaTaxonomyTarget,
+} from '../utils/banglaTaxonomyMap';
 
 interface TopicListViewProps {
   subject: QuestionBankSubject;
@@ -42,6 +46,7 @@ interface TopicListViewProps {
   activeNode?: BanglaCategoryNode | null;
   onBack: () => void;
   onSelectTopic: (topic: QuestionBankTopic) => void;
+  onSelectTopicGroup?: (topicIds: string[], title: string) => void;
   onPracticeAllSubject: () => void;
   onTakeSubjectQuiz?: () => void;
   onTakeTopicQuiz?: (topic: QuestionBankTopic) => void;
@@ -57,6 +62,7 @@ export const TopicListView: React.FC<TopicListViewProps> = ({
   activeNode,
   onBack,
   onSelectTopic,
+  onSelectTopicGroup,
   onPracticeAllSubject,
   onTakeSubjectQuiz,
   onTakeTopicQuiz,
@@ -85,21 +91,18 @@ export const TopicListView: React.FC<TopicListViewProps> = ({
     }
   }, [activeNode]);
 
-  // Toggle expansion for any node & optionally update URL route
+  // Navigate into a category node with children (always enters on single click)
   const toggleNode = (node: BanglaCategoryNode, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    const willExpand = !expandedNodes[node.id];
     setExpandedNodes((prev) => ({
       ...prev,
-      [node.id]: willExpand,
+      [node.id]: true,
     }));
 
-    if (willExpand) {
-      const url = getCategoryNodeUrl(node);
-      navigateToQuestionBankUrl(url);
-      if (onNavigateToNode) {
-        onNavigateToNode(node);
-      }
+    const url = getCategoryNodeUrl(node);
+    navigateToQuestionBankUrl(url);
+    if (onNavigateToNode) {
+      onNavigateToNode(node);
     }
   };
 
@@ -131,7 +134,7 @@ export const TopicListView: React.FC<TopicListViewProps> = ({
     }).catch(() => {});
   };
 
-  // Convert BanglaCategoryNode to compatible QuestionBankTopic & QuestionBankSubtopic
+  // Convert BanglaCategoryNode to compatible Firestore QuestionBankTopic / QuestionBankSubtopic / Branch query
   const handleOpenPracticeForNode = (
     node: BanglaCategoryNode,
     parentTopicNode?: BanglaCategoryNode,
@@ -139,21 +142,34 @@ export const TopicListView: React.FC<TopicListViewProps> = ({
   ) => {
     if (e) e.stopPropagation();
 
-    // Sync URL handle for this node
-    const url = getCategoryNodeUrl(node);
-    navigateToQuestionBankUrl(url);
+    const target = resolveBanglaTaxonomyTarget(node);
+
+    // Subject root
+    if (node.id === 'bangla') {
+      onPracticeAllSubject();
+      return;
+    }
+
+    // Multi-topic branch (e.g. বাংলা সাহিত্য, বাংলা ভাষা ও ব্যাকরণ, আধুনিক যুগ)
+    if (target?.topicIds && target.topicIds.length > 0 && onSelectTopicGroup) {
+      onSelectTopicGroup(target.topicIds, `${node.name} অনুশীলন`);
+      return;
+    }
+
+    const resolvedTopicId = target?.topicId;
+    const resolvedSubtopicId = target?.subtopicId;
 
     const matchingTopic = topics.find((topic) =>
+      (resolvedTopicId && topic.id === resolvedTopicId) ||
       topic.id === (parentTopicNode?.id || node.id) ||
       topic.slug === (parentTopicNode?.slug || node.slug) ||
       topic.name === (parentTopicNode?.name || node.name)
     );
 
-    // Create topic representation
     const topicObj: QuestionBankTopic = {
-      id: matchingTopic?.id || parentTopicNode?.id || node.id,
+      id: matchingTopic?.id || resolvedTopicId || parentTopicNode?.id || node.id,
       subjectId: subject.id,
-      name: matchingTopic?.name || parentTopicNode?.name || node.name,
+      name: resolvedSubtopicId ? (matchingTopic?.name || parentTopicNode?.name || node.name) : (node.name || matchingTopic?.name || ''),
       slug: matchingTopic?.slug || parentTopicNode?.slug || node.slug,
       description: matchingTopic?.description || parentTopicNode?.description || node.description || '',
       questionCount: matchingTopic?.questionCount || 0,
@@ -164,19 +180,36 @@ export const TopicListView: React.FC<TopicListViewProps> = ({
       updatedAt: null as any,
     };
 
-    if (node.level > 2 && onSelectSubtopic) {
-      const matchingSubtopic = matchingTopic
-        ? subtopicsByTopic[matchingTopic.id]?.find((subtopic) => subtopic.id === node.id || subtopic.slug === node.slug || subtopic.name === node.name)
-        : undefined;
+    if (resolvedSubtopicId && onSelectSubtopic) {
+      const matchingSubtopic = subtopicsByTopic[topicObj.id]?.find(
+        (subtopic) => subtopic.id === resolvedSubtopicId || subtopic.slug === node.slug || subtopic.name === node.name
+      );
       const subtopicObj: QuestionBankSubtopic = {
-        id: matchingSubtopic?.id || node.id,
+        id: matchingSubtopic?.id || resolvedSubtopicId,
         subjectId: subject.id,
         topicId: topicObj.id,
-        name: matchingSubtopic?.name || node.name,
+        name: node.name || matchingSubtopic?.name || '',
         slug: matchingSubtopic?.slug || node.slug,
         description: matchingSubtopic?.description || node.description,
         questionCount: matchingSubtopic?.questionCount || 0,
         sortOrder: matchingSubtopic?.sortOrder || node.sortOrder,
+        isActive: true,
+        createdAt: null as any,
+        updatedAt: null as any,
+      };
+      onSelectSubtopic(topicObj, subtopicObj);
+    } else if (resolvedTopicId) {
+      onSelectTopic(topicObj);
+    } else if (node.level > 2 && onSelectSubtopic) {
+      const subtopicObj: QuestionBankSubtopic = {
+        id: node.id,
+        subjectId: subject.id,
+        topicId: topicObj.id,
+        name: node.name,
+        slug: node.slug,
+        description: node.description,
+        questionCount: 0,
+        sortOrder: node.sortOrder,
         isActive: true,
         createdAt: null as any,
         updatedAt: null as any,
@@ -257,21 +290,44 @@ export const TopicListView: React.FC<TopicListViewProps> = ({
     });
   };
 
-  // Only show counts that come from Firestore; the static Bangla navigation has no reliable counts.
+  // Resolve real question counts from Firestore topics & subtopics via taxonomy mapping
   const getNodeQuestionCount = (node: BanglaCategoryNode): number | null => {
-    if (node.id === 'bangla') return subject.questionCount;
-    const topic = topics.find((candidate) =>
-      candidate.id === node.id || candidate.slug === node.slug || candidate.name === node.name
-    );
-    if (topic) return topic.questionCount;
-    const knownSubtopics = topics.flatMap((candidate) => subtopicsByTopic[candidate.id] || []);
-    const subtopic = knownSubtopics.find((candidate) =>
-      candidate.id === node.id || candidate.slug === node.slug || candidate.name === node.name
-    );
-    return subtopic?.questionCount ?? null;
+    return resolveBanglaNodeQuestionCount(node, subject.questionCount, topics, subtopicsByTopic);
   };
 
   const isBanglaSubject = subject.id === 'subject-bangla' || subject.name.toLocaleLowerCase().includes('বাংলা');
+
+  // Preload Firestore subtopics for Bangla topics so subtopic counts & IDs match reliably
+  useEffect(() => {
+    if (!isBanglaSubject || topics.length === 0) return;
+    let cancelled = false;
+    const missingTopics = topics.filter((topic) => !subtopicsByTopic[topic.id]);
+    if (missingTopics.length === 0) return;
+
+    Promise.all(
+      missingTopics.map(async (topic) => {
+        try {
+          const children = await getSubtopicsByTopic(topic.id, true);
+          return [topic.id, children] as const;
+        } catch {
+          return [topic.id, [] as QuestionBankSubtopic[]] as const;
+        }
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      setSubtopicsByTopic((current) => {
+        const next = { ...current };
+        for (const [topicId, children] of entries) {
+          next[topicId] = children;
+        }
+        return next;
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isBanglaSubject, topics]);
   const visibleTopics = topics.filter((topic) =>
     !searchQuery.trim() || `${topic.name} ${topic.description || ''}`.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase())
   );
@@ -543,10 +599,12 @@ export const TopicListView: React.FC<TopicListViewProps> = ({
   }
 
   // Determine current node to display:
-  // If activeNode is specified and not the root 'bangla' node, display activeNode's children!
+  // If drilled down into a node with children, show its children;
+  // if drilled down into a leaf node (no children), show the leaf node itself instead of falling back to root cards.
   const isDrilledDown = Boolean(activeNode && activeNode.id !== 'bangla');
-  const displayItems = isDrilledDown && activeNode?.children && activeNode.children.length > 0
-    ? activeNode.children
+  const isLeafNode = Boolean(isDrilledDown && activeNode && (!activeNode.children || activeNode.children.length === 0));
+  const displayItems = isDrilledDown && activeNode
+    ? (activeNode.children && activeNode.children.length > 0 ? activeNode.children : [activeNode])
     : BANGLA_CATEGORY_TREE.children || [];
 
   // Total count for current page scope
@@ -613,13 +671,21 @@ export const TopicListView: React.FC<TopicListViewProps> = ({
       {/* Summary message per requested design */}
       <div className="text-sm sm:text-base text-slate-300 bg-[#1e2027] border border-slate-800 rounded-2xl p-4 sm:p-5 leading-relaxed">
         মোট প্রশ্ন: <span className="font-bold text-white">{totalQuestionsDisplay}টি</span>
-        {isDrilledDown && activeNode ? ` (${activeNode.name} এর অন্তর্ভুক্ত সাব-টপিকসমূহ)` : ', বিষয় ও সাব-টপিকসমূহ নিচে সুবিন্যস্ত রয়েছে।'}
+        {isLeafNode && activeNode
+          ? ` (${activeNode.name} — সরাসরি প্রশ্ন অনুশীলন বা কুইজ শুরু করুন)`
+          : isDrilledDown && activeNode
+          ? ` (${activeNode.name} এর অন্তর্ভুক্ত সাব-টপিকসমূহ)`
+          : ', বিষয় ও সাব-টপিকসমূহ নিচে সুবিন্যস্ত রয়েছে।'}
       </div>
 
       {/* Main Hierarchical Cards Container */}
       <div className="space-y-4">
         {displayItems.map((item, idx) =>
-          renderCategoryNode(item, activeNode || BANGLA_CATEGORY_TREE, idx)
+          renderCategoryNode(
+            item,
+            isLeafNode && item.parentId ? BANGLA_CATEGORY_BY_ID_MAP[item.parentId] : (activeNode || BANGLA_CATEGORY_TREE),
+            idx
+          )
         )}
       </div>
     </div>

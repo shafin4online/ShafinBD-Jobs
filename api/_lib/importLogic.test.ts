@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { duplicateWarningsForRows, summarizeImportChunk } from './importLogic.ts';
-import { fingerprint, validateQuestion } from '../question-bank/import.ts';
+import { duplicateWarningsForRows, summarizeImportChunk } from './importLogic.js';
+import { fingerprint, validateQuestion } from '../question-bank/import.js';
 
 const selected = { subjectId: 's1', topicId: 't1', subtopicId: 'st1' };
 const validQuestion = {

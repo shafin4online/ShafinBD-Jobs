@@ -9,7 +9,7 @@ import { Timestamp } from 'firebase/firestore';
 // Common Enums & Base Types
 export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
 
-export type CorrectAnswer = 'A' | 'B' | 'C' | 'D';
+export type CorrectAnswer = 'A' | 'B' | 'C' | 'D' | 'E';
 
 export type ImportStatus = 'processing' | 'validated' | 'completed' | 'partial_failure' | 'failed';
 
@@ -85,6 +85,7 @@ export interface QuestionOptions {
   B: string;
   C: string;
   D: string;
+  E?: string;
 }
 
 // Level 4: Question Core Entity
@@ -115,6 +116,50 @@ export interface QuestionBankQuestion {
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
+
+  // Aggregated User Node Progress Stats: users/{userId}/nodeStats/{nodeId}
+  // Works for Subject, Topic, Subtopic, and Branch nodes (O(1) read for Topic Guru rings)
+export interface NodeProgressStats {
+  nodeId: string;
+  viewedCount: number;
+  favoriteCount: number;
+  answeredCount: number;
+  correctCount: number;
+  wrongCount: number;
+  updatedAt?: Timestamp;
+}
+
+export interface QuestionCommunityStats {
+  questionId: string;
+  totalRespondents: number;
+  correctCount: number;
+  wrongCount: number;
+  unansweredCount: number;
+  optionCounts: Record<'A' | 'B' | 'C' | 'D' | 'E', number>;
+  updatedAt?: Timestamp;
+}
+
+export interface UserQuestionNote {
+  questionId: string;
+  noteText: string;
+  updatedAt?: Timestamp;
+}
+
+export type QuestionReportReason =
+  | 'wrong_answer'
+  | 'typo'
+  | 'wrong_topic'
+  | 'missing_explanation'
+  | 'duplicate'
+  | 'other';
+
+export interface QuestionReportInput {
+  questionId: string;
+  reason: QuestionReportReason;
+  details: string;
+}
+
+export type QuizQuestionPoolFilter = 'all' | 'unread' | 'read' | 'favorite' | 'wrong';
 
 // Aggregated User Subject Progress Stats: users/{userId}/progressStats/{subjectId}
 // Instant O(1) read for the "0/12.7K (0.00% পড়া হয়েছে)" progress bar without querying 1M+ docs
@@ -187,12 +232,17 @@ export interface QuizConfigOptions {
   subjectId?: string;
   subjectName?: string;
   topicId?: string;
+  topicIds?: string[];
   topicName?: string;
   subtopicId?: string | null;
+  subtopicName?: string;
+  poolFilter?: QuizQuestionPoolFilter;
   difficulty?: QuestionDifficulty | 'mixed';
   questionCount: number;
   durationSeconds: number; // 0 for untimed
   negativeMarkingPerWrong?: number; // e.g., 0.25, 0.5, or 0
+  lockOnSelect?: boolean; // OMR strict 1-click lock mode
+  layoutMode?: 'scrollable' | 'single'; // LiveMCQ scrollable sheet vs Focus single question
 }
 
 // Quiz Attempt / Mock Test Session: users/{userId}/quizAttempts/{attemptId}

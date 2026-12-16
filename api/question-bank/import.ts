@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
-import { getFirebaseAdminApp, verifyAdminRequest } from '../_lib/firebaseAdmin.ts';
-import { duplicateWarningsForRows, summarizeImportChunk } from '../_lib/importLogic.ts';
+import { getFirebaseAdminApp, verifyAdminRequest } from '../_lib/firebaseAdmin.js';
+import { duplicateWarningsForRows, summarizeImportChunk } from '../_lib/importLogic.js';
 
 const MAX_ROWS_PER_REQUEST = 150;
 const MAX_IMPORT_ROWS = 100000;
@@ -488,6 +488,7 @@ export default async function questionBankImportHandler(req: any, res: any) {
     });
   } catch (error: any) {
     const statusCode = Number(error?.statusCode) || 500;
+    if (statusCode >= 500) console.error('[api/question-bank/import] Server error:', error);
     let failureSummary: Record<string, unknown> = {};
     if (failureContext) {
       try {

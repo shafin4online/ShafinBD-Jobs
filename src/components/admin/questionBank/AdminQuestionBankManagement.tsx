@@ -581,12 +581,13 @@ export const AdminQuestionBankManagement: React.FC = () => {
               </div>
 
               {filteredQuestions.map((q, idx) => {
-                const optKeys: CorrectAnswer[] = ['A', 'B', 'C', 'D'];
+                const optKeys: CorrectAnswer[] = ['A', 'B', 'C', 'D', 'E'];
                 const banglaLabels: Record<CorrectAnswer, string> = {
                   A: 'ক',
                   B: 'খ',
                   C: 'গ',
                   D: 'ঘ',
+                  E: 'ঙ',
                 };
 
                 return (

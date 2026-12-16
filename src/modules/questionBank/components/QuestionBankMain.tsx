@@ -1,49 +1,42 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  BookOpen, 
-  HelpCircle, 
-  Search, 
-  Sparkles, 
-  Heart, 
-  Layers, 
-  TrendingUp, 
-  CheckCircle2, 
-  RefreshCw,
-  Loader2,
-  Flame,
-  ArrowRight,
-  Award,
-  History,
-  PlayCircle,
-  BarChart3,
-  Trophy,
-} from 'lucide-react';
-import { 
-  QuestionBankSubject, 
-  QuestionBankTopic, 
-  QuestionBankQuestion, 
-  SubjectProgressStats,
+import React, { useState, useEffect, useCallback } from 'react';
+import { BarChart3 } from 'lucide-react';
+import {
+  QuestionBankSubject,
+  QuestionBankTopic,
+  QuestionBankSubtopic,
+  QuestionBankQuestion,
+  NodeProgressStats,
   QuizAttempt,
   QuizConfigOptions,
-  QuizQuestionSnapshot
+  QuizQuestionSnapshot,
 } from '../../../types/questionBank';
 import { LiveModelTest } from '../../../types/modelTest';
 import { getSubjects } from '../services/subjectService';
-import { getTopics } from '../services/topicService';
 import { getQuestions, type QuestionQueryParams } from '../services/questionService';
-import { getSubjectStats } from '../services/progressService';
-import { getModelTestById, getModelTestQuestions, getModelTests } from '../services/modelTestService';
-import { seedInitialQuestionBankIfEmpty } from '../services/seedService';
-import { BANGLA_CATEGORY_TREE, BanglaCategoryNode } from '../data/banglaCategoryList';
+import { getAllUserNodeStats } from '../services/progressService';
+import { getUserFavoriteCountsByNode } from '../services/favoriteService';
 import {
+  getModelTestById,
+  getModelTestQuestions,
+  getModelTests,
+} from '../services/modelTestService';
+import { seedInitialQuestionBankIfEmpty } from '../services/seedService';
+import {
+  BANGLA_CATEGORY_TREE,
+  BanglaCategoryNode,
+} from '../data/banglaCategoryList';
+import { mergeSubjectsWithTopicGuruCatalog } from '../data/topicGuruCatalog';
+import {
+  canonicalizeQuestionBankUrl,
   parseQuestionBankUrl,
   navigateToQuestionBankUrl,
-  getCategoryNodeUrl
+  normalizeSlug,
 } from '../utils/questionBankRouter';
-import { QuestionBankBreadcrumb } from './QuestionBankBreadcrumb';
-import { SubjectCard } from './SubjectCard';
-import { TopicListView } from './TopicListView';
-import { QuestionPracticeView } from './QuestionPracticeView';
+import { TopicGuruView } from './TopicGuruView';
+import { QuestionReaderListView } from './QuestionReaderListView';
+import { TopicQuizSetupView, type TopicQuizScope } from './TopicQuizSetupView';
+import { SmartSearchView } from './SmartSearchView';
+import { MySectionView } from './MySectionView';
 import { FavoritesView } from './FavoritesView';
 import { QuizConfigModal } from './QuizConfigModal';
 import { QuizPlayerView } from './QuizPlayerView';
@@ -52,329 +45,294 @@ import { StudentAnalyticsDashboard } from './StudentAnalyticsDashboard';
 import { ModelTestListView } from './ModelTestListView';
 import { LiveModelTestPlayer } from './LiveModelTestPlayer';
 import { ModelTestLeaderboardView } from './ModelTestLeaderboardView';
-const JobSolutionsArchiveView = React.lazy(() => import('./JobSolutionsArchiveView').then((module) => ({ default: module.JobSolutionsArchiveView })));
+
+const JobSolutionsArchiveView = React.lazy(() =>
+  import('./JobSolutionsArchiveView').then((module) => ({
+    default: module.JobSolutionsArchiveView,
+  }))
+);
 
 interface QuestionBankMainProps {
   userId?: string | null;
   onOpenAuthModal?: () => void;
 }
 
-interface UserProgressSummary {
-  viewedCount: number;
-  answeredCount: number;
-  correctCount: number;
-}
+type ActiveQBView =
+  | 'topicGuru'
+  | 'reader'
+  | 'quizSetup'
+  | 'quiz'
+  | 'smartSearch'
+  | 'mySection'
+  | 'favorites'
+  | 'analytics'
+  | 'modelTests'
+  | 'modelTestPlayer'
+  | 'modelTestLeaderboard'
+  | 'jobSolutions';
+
+const PAGE_SIZE = 50;
 
 export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
   userId,
   onOpenAuthModal,
 }) => {
-  // Navigation View State
-  const [currentView, setCurrentView] = useState<'subjects' | 'topics' | 'practice' | 'favorites' | 'quiz' | 'analytics' | 'modelTests' | 'modelTestPlayer' | 'modelTestLeaderboard' | 'jobSolutions'>('subjects');
-  const [selectedSubject, setSelectedSubject] = useState<QuestionBankSubject | null>(null);
-  const [selectedTopic, setSelectedTopic] = useState<QuestionBankTopic | null>(null);
+  const [currentView, setCurrentView] = useState<ActiveQBView>('topicGuru');
 
-  // Model Tests State (Phase 5: Live Competitive Model Tests)
-  const [modelTests, setModelTests] = useState<LiveModelTest[]>([]);
-  const [selectedModelTest, setSelectedModelTest] = useState<LiveModelTest | null>(null);
-  const [isLoadingModelTests, setIsLoadingModelTests] = useState<boolean>(false);
+  // Topic Guru Navigation State
+  const [subjects, setSubjects] = useState<QuestionBankSubject[]>([]);
+  const [isLoadingSubjects, setIsLoadingSubjects] = useState(true);
+  const [activeSubject, setActiveSubject] = useState<QuestionBankSubject | null>(null);
+  const [activeBanglaNode, setActiveBanglaNode] = useState<BanglaCategoryNode | null>(null);
+  const [activeTopic, setActiveTopic] = useState<QuestionBankTopic | null>(null);
 
-  // Quiz Engine State
-  const [isQuizConfigOpen, setIsQuizConfigOpen] = useState<boolean>(false);
-  const [isQuizHistoryOpen, setIsQuizHistoryOpen] = useState<boolean>(false);
+  // User real progress & favorite counts
+  const [nodeStats, setNodeStats] = useState<Record<string, NodeProgressStats>>({});
+  const [favoriteCounts, setFavoriteCounts] = useState<Record<string, number>>({});
+
+  // Reader (50/page) State
+  const [readerQuestions, setReaderQuestions] = useState<QuestionBankQuestion[]>([]);
+  const [readerTitle, setReaderTitle] = useState('');
+  const [readerQuery, setReaderQuery] = useState<QuestionQueryParams | null>(null);
+  const [readerPage, setReaderPage] = useState(1);
+  const [readerTotalCount, setReaderTotalCount] = useState(0);
+  const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
+  const [readerSubject, setReaderSubject] = useState<QuestionBankSubject | null>(null);
+  const [readerTopic, setReaderTopic] = useState<QuestionBankTopic | null>(null);
+  const [readerQuizScope, setReaderQuizScope] = useState<TopicQuizScope | null>(null);
+
+  // Topic Quiz Setup & Active Quiz State
+  const [pendingQuizScope, setPendingQuizScope] = useState<TopicQuizScope | null>(null);
+  const [isQuizConfigOpen, setIsQuizConfigOpen] = useState(false);
+  const [isQuizHistoryOpen, setIsQuizHistoryOpen] = useState(false);
   const [quizPreselectedSubject, setQuizPreselectedSubject] = useState<QuestionBankSubject | null>(null);
   const [quizPreselectedTopic, setQuizPreselectedTopic] = useState<QuestionBankTopic | null>(null);
   const [activeQuizAttempt, setActiveQuizAttempt] = useState<QuizAttempt | null>(null);
   const [activeQuizQuestions, setActiveQuizQuestions] = useState<QuizQuestionSnapshot[]>([]);
   const [activeQuizConfig, setActiveQuizConfig] = useState<QuizConfigOptions | null>(null);
 
-  // Data State
-  const [subjects, setSubjects] = useState<QuestionBankSubject[]>([]);
-  const [topics, setTopics] = useState<QuestionBankTopic[]>([]);
-  const [questions, setQuestions] = useState<QuestionBankQuestion[]>([]);
-  const [activeQuestionQuery, setActiveQuestionQuery] = useState<QuestionQueryParams | null>(null);
-  const [questionCursor, setQuestionCursor] = useState<string | undefined>();
-  const [hasMoreQuestions, setHasMoreQuestions] = useState(false);
-  const [isLoadingMoreQuestions, setIsLoadingMoreQuestions] = useState(false);
-  const [progressStats, setProgressStats] = useState<Record<string, UserProgressSummary>>({});
-  
-  // Loading & Seeding State
-  const [isLoadingSubjects, setIsLoadingSubjects] = useState(true);
-  const [isLoadingTopics, setIsLoadingTopics] = useState(false);
-  const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
+  // Model Tests State
+  const [modelTests, setModelTests] = useState<LiveModelTest[]>([]);
+  const [selectedModelTest, setSelectedModelTest] = useState<LiveModelTest | null>(null);
   const [isSeeding, setIsSeeding] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
 
-  const [practiceTitle, setPracticeTitle] = useState('');
-  // Active Category Node from URL route (e.g. /question-bank/topic/bangla/...)
-  const [activeCategoryNode, setActiveCategoryNode] = useState<BanglaCategoryNode | null>(null);
+  const createFallbackBanglaSubject = (): QuestionBankSubject => ({
+    id: 'subject-bangla',
+    name: 'বাংলা ভাষা ও সাহিত্য',
+    slug: 'bangla',
+    description: 'বিসিএস, ব্যাংক, প্রাথমিক শিক্ষক ও সরকারি চাকরির জন্য সম্পূর্ণ বাংলা সাহিত্য ও ব্যাকরণ।',
+    questionCount: 0,
+    topicCount: 15,
+    sortOrder: 1,
+    isActive: true,
+    createdAt: null as any,
+    updatedAt: null as any,
+  });
 
-  // Sync state with browser URL route (handles /question-bank/topic, /question-bank/topic/bangla, subtopics etc)
-  useEffect(() => {
-    const syncFromUrl = () => {
-      const parsed = parseQuestionBankUrl();
-      if (!parsed.isQuestionBank) return;
+  const loadUserStats = useCallback(async () => {
+    if (!userId) {
+      setNodeStats({});
+      setFavoriteCounts({});
+      return;
+    }
+    const [stats, favs] = await Promise.all([
+      getAllUserNodeStats(userId),
+      getUserFavoriteCountsByNode(userId),
+    ]);
+    setNodeStats(stats);
+    setFavoriteCounts(favs);
+  }, [userId]);
 
-      if (parsed.isTopicPage) {
-        // Find default Bangla subject if not yet set
-        let bangla = subjects.find((s) => s.id === 'subject-bangla' || s.name.includes('বাংলা'));
-        if (!bangla) {
-          bangla = {
-            id: 'subject-bangla',
-            name: 'বাংলা ভাষা ও সাহিত্য',
-            slug: 'bangla-language-and-literature',
-            description: 'বিসিএস, ব্যাংক, প্রাথমিক শিক্ষক ও সরকারি চাকরির জন্য সম্পূর্ণ বাংলা সাহিত্য ও ব্যাকরণ।',
-            questionCount: 1520,
-            topicCount: 22,
-            sortOrder: 1,
-            isActive: true,
-            createdAt: null as any,
-            updatedAt: null as any,
-          };
-        }
-        setSelectedSubject(bangla);
-        setCurrentView('topics');
-
-        if (parsed.matchedNode) {
-          setActiveCategoryNode(parsed.matchedNode);
-        } else {
-          setActiveCategoryNode(BANGLA_CATEGORY_TREE);
-        }
-      } else if (parsed.canonicalPath === '/question-bank' && !parsed.isTopicPage) {
-        // Explicitly routed back to root question bank
-        setCurrentView('subjects');
-        setActiveCategoryNode(null);
-      }
-    };
-
-    syncFromUrl();
-
-    window.addEventListener('popstate', syncFromUrl);
-    window.addEventListener('hashchange', syncFromUrl);
-
-    return () => {
-      window.removeEventListener('popstate', syncFromUrl);
-      window.removeEventListener('hashchange', syncFromUrl);
-    };
-  }, [subjects]);
-
-  // 1. Fetch Subjects with instant reliable data
-  const loadSubjects = async () => {
+  const loadSubjects = useCallback(async () => {
     setIsLoadingSubjects(true);
     try {
       const subs = await getSubjects(true);
-      setSubjects(subs);
-
-      // Load progress stats for current user
-      if (userId && subs.length > 0) {
-        const statsMap: Record<string, UserProgressSummary> = {};
-        for (const sub of subs) {
-          try {
-            const stats = await getSubjectStats(userId, sub.id);
-            if (stats) statsMap[sub.id] = stats;
-          } catch {
-            // Ignore sub-stat read errors
-          }
-        }
-        setProgressStats(statsMap);
-      }
+      setSubjects(mergeSubjectsWithTopicGuruCatalog(subs));
     } catch (err) {
       console.warn('Notice loading question bank subjects:', err);
+      setSubjects(mergeSubjectsWithTopicGuruCatalog([]));
     } finally {
       setIsLoadingSubjects(false);
     }
-  };
+  }, []);
 
-  const loadModelTests = async () => {
-    setIsLoadingModelTests(true);
+  const loadModelTests = useCallback(async () => {
     try {
       const list = await getModelTests();
       setModelTests(list);
     } catch (err) {
       console.warn('Notice loading model tests:', err);
-    } finally {
-      setIsLoadingModelTests(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadSubjects();
     loadModelTests();
-  }, [userId]);
+  }, [loadSubjects, loadModelTests]);
 
-  // 2. Select Subject -> Load Topics
-  const handleSelectSubject = async (subject: QuestionBankSubject) => {
-    setSelectedSubject(subject);
-    setSelectedTopic(null);
-    setCurrentView('topics');
-    setIsLoadingTopics(true);
+  useEffect(() => {
+    loadUserStats();
+  }, [loadUserStats]);
 
-    try {
-      const tops = await getTopics(subject.id, true);
-      setTopics(tops);
-    } catch (err) {
-      console.warn('Notice fetching topics:', err);
-    } finally {
-      setIsLoadingTopics(false);
-    }
-  };
-
-  // 3. Select Topic -> Load Questions for that topic
-  const handleSelectTopic = async (topic: QuestionBankTopic) => {
-    setSelectedTopic(topic);
-    setCurrentView('practice');
+  // Helper to fetch a specific 50-question page for Reader View
+  const fetchReaderPage = useCallback(async (baseQuery: QuestionQueryParams, targetPage: number) => {
     setIsLoadingQuestions(true);
-    setPracticeTitle(`${topic.name} অনুশীলন`);
-
-    const questionQuery: QuestionQueryParams = {
-        subjectId: topic.subjectId,
-        topicId: topic.id,
-        limitCount: 50,
+    setReaderPage(targetPage);
+    try {
+      const res = await getQuestions({
+        ...baseQuery,
+        page: targetPage,
+        limitCount: PAGE_SIZE,
         onlyActive: true,
-    };
-    setActiveQuestionQuery(questionQuery);
-    setQuestionCursor(undefined);
-    setHasMoreQuestions(false);
-
-    try {
-      const res = await getQuestions(questionQuery);
-
-      setQuestions(res.questions);
-      setQuestionCursor(res.lastVisible);
-      setHasMoreQuestions(Boolean(res.lastVisible && res.hasMore));
-    } catch (err) {
-      console.warn('Notice fetching questions:', err);
-      setQuestions([]);
-      setQuestionCursor(undefined);
-      setHasMoreQuestions(false);
-    } finally {
-      setIsLoadingQuestions(false);
-    }
-  };
-
-  // 4. Practice All Questions of a Subject directly
-  const handlePracticeAllSubject = async (subject: QuestionBankSubject) => {
-    setSelectedSubject(subject);
-    setSelectedTopic(null);
-    setCurrentView('practice');
-    setIsLoadingQuestions(true);
-    setPracticeTitle(`${subject.name} - সকল প্রশ্ন অনুশীলন`);
-
-    const questionQuery: QuestionQueryParams = {
-        subjectId: subject.id,
-        limitCount: 60,
-        onlyActive: true,
-    };
-    setActiveQuestionQuery(questionQuery);
-    setQuestionCursor(undefined);
-    setHasMoreQuestions(false);
-
-    try {
-      const res = await getQuestions(questionQuery);
-
-      setQuestions(res.questions);
-      setQuestionCursor(res.lastVisible);
-      setHasMoreQuestions(Boolean(res.lastVisible && res.hasMore));
-    } catch (err) {
-      console.warn('Notice loading subject questions:', err);
-      setQuestions([]);
-      setQuestionCursor(undefined);
-      setHasMoreQuestions(false);
-    } finally {
-      setIsLoadingQuestions(false);
-    }
-  };
-
-  // 5. Practice custom question list (e.g. from Favorites)
-  const handlePracticeCustomQuestions = (customQuestions: QuestionBankQuestion[], title: string) => {
-    setQuestions(customQuestions);
-    setActiveQuestionQuery(null);
-    setQuestionCursor(undefined);
-    setHasMoreQuestions(false);
-    setPracticeTitle(title);
-    setCurrentView('practice');
-  };
-
-  const handleLoadMoreQuestions = async () => {
-    if (!activeQuestionQuery || !questionCursor || !hasMoreQuestions || isLoadingMoreQuestions) return;
-    setIsLoadingMoreQuestions(true);
-    try {
-      const result = await getQuestions({ ...activeQuestionQuery, lastVisible: questionCursor });
-      setQuestions((current) => {
-        const seen = new Set(current.map((question) => question.id));
-        return [...current, ...result.questions.filter((question) => !seen.has(question.id))];
+        includeTotal: true,
       });
-      setQuestionCursor(result.lastVisible);
-      setHasMoreQuestions(Boolean(result.lastVisible && result.hasMore));
-    } catch (error) {
-      console.warn('Unable to load more questions:', error);
-      setHasMoreQuestions(false);
-    } finally {
-      setIsLoadingMoreQuestions(false);
-    }
-  };
-
-  // 5.1 Open Topic-wise preparation (defaults to comprehensive Bangla subject)
-  const handleOpenTopicWisePreparation = () => {
-    let bangla = subjects.find(
-      (s) => s.id === 'subject-bangla' || s.name.includes('বাংলা')
-    );
-    if (!bangla) {
-      bangla = {
-        id: 'subject-bangla',
-        name: 'বাংলা ভাষা ও সাহিত্য',
-        slug: 'bangla-language-and-literature',
-        description: 'বিসিএস, ব্যাংক, প্রাথমিক শিক্ষক ও সরকারি চাকরির জন্য সম্পূর্ণ বাংলা সাহিত্য ও ব্যাকরণ।',
-        questionCount: 1520,
-        topicCount: 22,
-        sortOrder: 1,
-        isActive: true,
-        createdAt: null as any,
-        updatedAt: null as any,
-      };
-    }
-    // Update local state immediately for instant responsive UI
-    setSelectedSubject(bangla);
-    setActiveCategoryNode(BANGLA_CATEGORY_TREE);
-    setCurrentView('topics');
-
-    // Update URL handle gracefully
-    try {
-      navigateToQuestionBankUrl('/question-bank/topic');
-    } catch (e) {
-      console.warn('Notice updating topic URL:', e);
-    }
-
-    // Load topics in background without blocking view transition
-    getTopics(bangla.id, true)
-      .then((tops) => {
-        if (tops && tops.length > 0) setTopics(tops);
-      })
-      .catch((err) => console.warn('Background topics fetch:', err));
-  };
-
-  // 6. Manual Demo Seed Trigger
-  const handleManualSeed = async () => {
-    setIsSeeding(true);
-    try {
-      await seedInitialQuestionBankIfEmpty();
-      await loadSubjects();
-      await loadModelTests();
+      setReaderQuestions(res.questions);
+      if (typeof res.totalCount === 'number') {
+        setReaderTotalCount(res.totalCount);
+      }
     } catch (err) {
-      console.warn('Notice seeding questions:', err);
+      console.warn('Could not load questions page:', err);
+      setReaderQuestions([]);
     } finally {
-      setIsSeeding(false);
+      setIsLoadingQuestions(false);
     }
+  }, []);
+
+  // Sync component view from clean URL pathname (and strip legacy #/question-bank/... hashes)
+  useEffect(() => {
+    const syncFromUrl = () => {
+      canonicalizeQuestionBankUrl();
+      const parsed = parseQuestionBankUrl();
+      if (!parsed.isQuestionBank) return;
+
+      // Normalize bare `/question-bank` to `/question-bank/topic` or show Topic Guru Hub cleanly
+      if (parsed.section === 'hub' || (parsed.section === 'topic' && parsed.segments.length === 0)) {
+        setActiveSubject(null);
+        setActiveBanglaNode(null);
+        setActiveTopic(null);
+        setCurrentView('topicGuru');
+        if (parsed.canonicalPath === '/question-bank') {
+          navigateToQuestionBankUrl('/question-bank/topic', true);
+        }
+        return;
+      }
+
+      if (parsed.section === 'smart-search') {
+        setCurrentView('smartSearch');
+        return;
+      }
+      if (parsed.section === 'my-section') {
+        setCurrentView('mySection');
+        return;
+      }
+      if (parsed.section === 'favorites') {
+        setCurrentView('favorites');
+        return;
+      }
+      if (parsed.section === 'analytics') {
+        setCurrentView('analytics');
+        return;
+      }
+      if (parsed.section === 'model-tests') {
+        setCurrentView('modelTests');
+        return;
+      }
+      if (parsed.section === 'job-solutions') {
+        setCurrentView('jobSolutions');
+        return;
+      }
+
+      // Topic Guru nested path: `/question-bank/topic/<subjectSlug>/...`
+      if (parsed.section === 'topic' && parsed.segments.length > 0) {
+        const firstSeg = normalizeSlug(parsed.segments[0]);
+        if (parsed.matchedNode) {
+          const banglaSub =
+            subjects.find((s) => s.id === 'subject-bangla' || s.name.includes('বাংলা')) ||
+            createFallbackBanglaSubject();
+          setActiveSubject(banglaSub);
+          setActiveBanglaNode(parsed.matchedNode);
+          setActiveTopic(null);
+          if (parsed.topicAction === 'browse') {
+            setCurrentView('topicGuru');
+          }
+          return;
+        }
+
+        const matchedSubject = subjects.find(
+          (s) =>
+            normalizeSlug(s.slug || '') === firstSeg ||
+            normalizeSlug(s.id) === firstSeg
+        );
+        if (matchedSubject) {
+          setActiveSubject(matchedSubject);
+          setActiveBanglaNode(null);
+          if (parsed.topicAction === 'browse') {
+            setCurrentView('topicGuru');
+          }
+        }
+      }
+    };
+
+    syncFromUrl();
+    window.addEventListener('popstate', syncFromUrl);
+    return () => {
+      window.removeEventListener('popstate', syncFromUrl);
+    };
+  }, [subjects]);
+
+  // Keep activeSubject hydrated once Firestore subjects load
+  useEffect(() => {
+    if (subjects.length === 0 || !activeSubject) return;
+    const matched = subjects.find(
+      (s) =>
+        s.id === activeSubject.id ||
+        (activeSubject.id === 'subject-bangla' && s.name.includes('বাংলা'))
+    );
+    if (matched && matched !== activeSubject) {
+      setActiveSubject(matched);
+    }
+  }, [subjects, activeSubject]);
+
+  const handleOpenQuestions = (params: {
+    subject: QuestionBankSubject;
+    topic?: QuestionBankTopic | null;
+    topicIds?: string[];
+    subtopic?: QuestionBankSubtopic | null;
+    title: string;
+    totalCount: number;
+    url: string;
+  }) => {
+    const query: QuestionQueryParams = {
+      subjectId: params.subject.id,
+      ...(params.topic ? { topicId: params.topic.id } : {}),
+      ...(params.topicIds && params.topicIds.length > 0 ? { topicIds: params.topicIds } : {}),
+      ...(params.subtopic ? { subtopicId: params.subtopic.id } : {}),
+    };
+    setReaderSubject(params.subject);
+    setReaderTopic(params.topic || null);
+    setReaderTitle(params.title);
+    setReaderTotalCount(params.totalCount);
+    setReaderQuery(query);
+    setReaderQuizScope({
+      title: params.title,
+      subjectId: params.subject.id,
+      subjectName: params.subject.name,
+      topicId: params.topic?.id,
+      topicIds: params.topicIds,
+      topicName: params.topic?.name,
+      subtopicId: params.subtopic?.id ?? null,
+      subtopicName: params.subtopic?.name,
+      totalQuestions: params.totalCount,
+    });
+    setCurrentView('reader');
+    navigateToQuestionBankUrl(params.url);
+    void fetchReaderPage(query, 1);
   };
 
-  // 7. Quiz Engine Handlers
-  const handleOpenQuizSetup = (
-    subject?: QuestionBankSubject | null,
-    topic?: QuestionBankTopic | null
-  ) => {
-    setQuizPreselectedSubject(subject || null);
-    setQuizPreselectedTopic(topic || null);
-    setIsQuizConfigOpen(true);
+  const handleOpenScopedQuiz = (scope: TopicQuizScope, url: string) => {
+    setPendingQuizScope(scope);
+    setCurrentView('quizSetup');
+    navigateToQuestionBankUrl(url);
   };
 
   const handleStartQuiz = (
@@ -410,8 +368,53 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
     setActiveQuizAttempt(null);
     setActiveQuizQuestions([]);
     setActiveQuizConfig(null);
-    setCurrentView('subjects');
-    loadSubjects();
+    setCurrentView('topicGuru');
+    navigateToQuestionBankUrl('/question-bank/topic');
+    void loadUserStats();
+    void loadSubjects();
+  };
+
+  const handleNavigateSection = (
+    section:
+      | 'smart-search'
+      | 'my-section'
+      | 'favorites'
+      | 'analytics'
+      | 'model-tests'
+      | 'job-solutions'
+  ) => {
+    const viewMap: Record<typeof section, ActiveQBView> = {
+      'smart-search': 'smartSearch',
+      'my-section': 'mySection',
+      favorites: 'favorites',
+      analytics: 'analytics',
+      'model-tests': 'modelTests',
+      'job-solutions': 'jobSolutions',
+    };
+    setCurrentView(viewMap[section]);
+    navigateToQuestionBankUrl(`/question-bank/${section}`);
+  };
+
+  const handleBackToTopicHub = () => {
+    setActiveSubject(null);
+    setActiveBanglaNode(null);
+    setActiveTopic(null);
+    setCurrentView('topicGuru');
+    navigateToQuestionBankUrl('/question-bank/topic');
+    void loadUserStats();
+  };
+
+  const handleManualSeed = async () => {
+    setIsSeeding(true);
+    try {
+      await seedInitialQuestionBankIfEmpty();
+      await loadSubjects();
+      await loadModelTests();
+    } catch (err) {
+      console.warn('Notice seeding questions:', err);
+    } finally {
+      setIsSeeding(false);
+    }
   };
 
   const handleViewHistoryAttempt = (attempt: QuizAttempt) => {
@@ -431,178 +434,200 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
     }
   };
 
-  // Filter subjects by search
-  const filteredSubjects = subjects.filter((s) =>
-    s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (s.description && s.description.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
-
-  // Overall question stats across all subjects
-  const totalQuestionsInBank = subjects.reduce((acc, s) => acc + (s.questionCount || 0), 0);
-  const statsList = Object.values(progressStats) as UserProgressSummary[];
-  const totalViewedCount = statsList.reduce((acc, s) => acc + (s.viewedCount || 0), 0);
-  const totalAnsweredCount = statsList.reduce((acc, s) => acc + (s.answeredCount || 0), 0);
-  const totalCorrectCount = statsList.reduce((acc, s) => acc + (s.correctCount || 0), 0);
-  const overallAccuracy = totalAnsweredCount > 0 ? Math.round((totalCorrectCount / totalAnsweredCount) * 100) : 0;
+  const readerTotalPages = Math.max(1, Math.ceil(Math.max(readerTotalCount, readerQuestions.length) / PAGE_SIZE));
 
   return (
-    <div className="w-full space-y-4 sm:space-y-6">
-      {/* Universal Breadcrumb - hidden on main preparation screen and topics screen per user request */}
-      {currentView !== 'subjects' && currentView !== 'topics' && (
-        <QuestionBankBreadcrumb
-          currentView={currentView}
-          selectedSubject={selectedSubject}
-          selectedTopic={selectedTopic}
-          onNavigateHome={() => setCurrentView('subjects')}
-          onNavigateSubjects={() => {
-            setSelectedSubject(null);
-            setSelectedTopic(null);
-            setCurrentView('subjects');
-          }}
-          onNavigateTopics={() => {
-            if (selectedSubject) {
-              handleSelectSubject(selectedSubject);
-            }
-          }}
-          onNavigateModelTests={() => setCurrentView('modelTests')}
-          onNavigateJobSolutions={() => setCurrentView('jobSolutions')}
-        />
-      )}
-
-      {/* VIEW: PREPARATION / SUBJECTS DASHBOARD */}
-      {currentView === 'subjects' && (
-        <div className="pt-1">
-          {/* 'Topic' Mini Card */}
-          <button
-            type="button"
-            onClick={handleOpenTopicWisePreparation}
-            className="w-full sm:w-auto inline-flex items-center gap-3.5 px-5 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white font-bold shadow-md hover:shadow-lg transition-all duration-200 cursor-pointer border border-emerald-500/30 group active:scale-[0.98]"
-          >
-            <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center text-white shrink-0 group-hover:scale-105 transition-transform shadow-inner">
-              <Layers className="w-5 h-5 text-white" />
-            </div>
-            <div className="text-left">
-              <div className="text-base sm:text-lg font-black tracking-tight text-white flex items-center gap-2">
-                <span>টপিক অনুযায়ী (Topic)</span>
-                <ArrowRight className="w-4 h-4 text-emerald-200 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-          </button>
-        </div>
-      )}
-
-      {/* VIEW: TOPICS LIST */}
-      {currentView === 'topics' && selectedSubject && (
-        <TopicListView
-          subject={selectedSubject}
-          topics={topics}
-          isLoading={isLoadingTopics}
-          activeNode={activeCategoryNode}
-          onNavigateToNode={(node) => {
-            setActiveCategoryNode(node);
-          }}
-          onBack={() => {
-            setSelectedSubject(null);
-            setActiveCategoryNode(null);
-            setCurrentView('subjects');
-            navigateToQuestionBankUrl('/question-bank');
-          }}
-          onSelectTopic={handleSelectTopic}
-          onPracticeAllSubject={() => handlePracticeAllSubject(selectedSubject)}
-          onTakeSubjectQuiz={() => handleOpenQuizSetup(selectedSubject)}
-          onTakeTopicQuiz={(topic) => handleOpenQuizSetup(selectedSubject, topic)}
-          onRefreshTopics={() => {
-            if (selectedSubject) {
-              handleSelectSubject(selectedSubject);
-            }
-          }}
-          onSelectSubtopic={async (topic, subtopic) => {
-            setSelectedTopic(topic);
-            setCurrentView('practice');
-            setIsLoadingQuestions(true);
-            setPracticeTitle(`${subtopic.name} অনুশীলন (${topic.name})`);
-            const questionQuery: QuestionQueryParams = {
-              subjectId: topic.subjectId,
-              topicId: topic.id,
-              subtopicId: subtopic.id,
-              limitCount: 50,
-              onlyActive: true,
-            };
-            setActiveQuestionQuery(questionQuery);
-            setQuestionCursor(undefined);
-            setHasMoreQuestions(false);
-            try {
-              const res = await getQuestions(questionQuery);
-              setQuestions(res.questions);
-              setQuestionCursor(res.lastVisible);
-              setHasMoreQuestions(Boolean(res.lastVisible && res.hasMore));
-            } catch {
-              setQuestions([]);
-              setQuestionCursor(undefined);
-              setHasMoreQuestions(false);
-            } finally {
-              setIsLoadingQuestions(false);
-            }
-          }}
-        />
-      )}
-
-      {/* VIEW: QUESTION PRACTICE / READER */}
-      {currentView === 'practice' && (
-        <QuestionPracticeView
-          questions={questions}
-          subject={selectedSubject}
-          topic={selectedTopic}
+    <div className="w-full px-2 sm:px-0 space-y-4 sm:space-y-6">
+      {/* 1. TOPIC GURU HUB & RECURSIVE SUBTOPICS (`/question-bank/topic`) */}
+      {currentView === 'topicGuru' && (
+        <TopicGuruView
+          subjects={subjects}
+          isLoadingSubjects={isLoadingSubjects}
           userId={userId}
-          title={practiceTitle}
-          hasMoreQuestions={hasMoreQuestions}
-          isLoadingMoreQuestions={isLoadingMoreQuestions}
-          onLoadMoreQuestions={handleLoadMoreQuestions}
-          onBack={() => {
-            if (selectedTopic && selectedSubject) {
-              setCurrentView('topics');
-            } else {
-              setCurrentView('subjects');
-            }
-          }}
+          nodeStats={nodeStats}
+          favoriteCounts={favoriteCounts}
+          activeSubject={activeSubject}
+          activeBanglaNode={activeBanglaNode}
+          activeTopic={activeTopic}
+          onSelectSubject={(sub) => setActiveSubject(sub)}
+          onSelectBanglaNode={(node) => setActiveBanglaNode(node)}
+          onSelectTopicDrilldown={(t) => setActiveTopic(t)}
+          onOpenQuestions={handleOpenQuestions}
+          onOpenScopedQuiz={handleOpenScopedQuiz}
+          onNavigateSection={handleNavigateSection}
+          onBackToRoot={handleBackToTopicHub}
+          onManualSeed={handleManualSeed}
+          isSeeding={isSeeding}
         />
       )}
 
-      {/* VIEW: FAVORITES */}
+      {/* 2. 50/PAGE SCROLLABLE QUESTION READER & FOCUS PRACTICE MODE */}
+      {currentView === 'reader' && (
+        <QuestionReaderListView
+          questions={readerQuestions}
+          subject={readerSubject}
+          topic={readerTopic}
+          userId={userId}
+          title={readerTitle}
+          totalQuestionsCount={readerTotalCount}
+          currentPage={readerPage}
+          totalPages={readerTotalPages}
+          pageSize={PAGE_SIZE}
+          isLoading={isLoadingQuestions}
+          onPageChange={(nextPage) => {
+            if (readerQuery) void fetchReaderPage(readerQuery, nextPage);
+          }}
+          onBack={() => {
+            setCurrentView('topicGuru');
+            navigateToQuestionBankUrl(
+              activeBanglaNode
+                ? `/question-bank/topic/${activeBanglaNode.slug || 'bangla'}`
+                : activeSubject
+                ? `/question-bank/topic/${activeSubject.slug || activeSubject.id}`
+                : '/question-bank/topic'
+            );
+            void loadUserStats();
+          }}
+          onStartScopedQuiz={
+            readerQuizScope
+              ? () => {
+                  setPendingQuizScope(readerQuizScope);
+                  setCurrentView('quizSetup');
+                }
+              : undefined
+          }
+          onOpenAuthModal={onOpenAuthModal}
+          onProgressMutated={() => void loadUserStats()}
+        />
+      )}
+
+      {/* 3. SCOPED RANDOM QUIZ SETUP */}
+      {currentView === 'quizSetup' && pendingQuizScope && (
+        <TopicQuizSetupView
+          scope={pendingQuizScope}
+          userId={userId}
+          onCancel={() => {
+            setCurrentView('topicGuru');
+            navigateToQuestionBankUrl('/question-bank/topic');
+          }}
+          onOpenAuthModal={onOpenAuthModal}
+          onStartQuiz={handleStartQuiz}
+        />
+      )}
+
+      {/* 4. ACTIVE QUIZ PLAYER & RESULT / ANSWERSHEET */}
+      {currentView === 'quiz' && activeQuizAttempt && activeQuizConfig && (
+        <QuizPlayerView
+          initialAttempt={activeQuizAttempt}
+          questions={activeQuizQuestions}
+          config={activeQuizConfig}
+          userId={userId}
+          onExit={handleExitQuiz}
+          onOpenAuthModal={onOpenAuthModal}
+          onViewAnalytics={() => handleNavigateSection('analytics')}
+        />
+      )}
+
+      {/* 5. SMART SEARCH (`/question-bank/smart-search`) */}
+      {currentView === 'smartSearch' && (
+        <SmartSearchView
+          subjects={subjects}
+          userId={userId}
+          onBack={handleBackToTopicHub}
+          onOpenAuthModal={onOpenAuthModal}
+        />
+      )}
+
+      {/* 6. CONNECTED MY SECTION (`/question-bank/my-section`) */}
+      {currentView === 'mySection' && (
+        <MySectionView
+          userId={userId}
+          subjects={subjects}
+          onBack={handleBackToTopicHub}
+          onOpenTopicGuru={handleBackToTopicHub}
+          onOpenSmartSearch={() => handleNavigateSection('smart-search')}
+          onOpenFavorites={() => handleNavigateSection('favorites')}
+          onOpenAnalytics={() => handleNavigateSection('analytics')}
+          onOpenQuizHistory={() => setIsQuizHistoryOpen(true)}
+          onOpenModelTests={() => handleNavigateSection('model-tests')}
+          onOpenJobSolutions={() => handleNavigateSection('job-solutions')}
+          onStartWrongQuiz={() => {
+            setQuizPreselectedSubject(null);
+            setQuizPreselectedTopic(null);
+            setIsQuizConfigOpen(true);
+          }}
+          onStartTopicRevision={(subjectId, topicId, topicName) => {
+            const sub = subjects.find((s) => s.id === subjectId);
+            handleOpenScopedQuiz(
+              {
+                title: `${topicName} — দুর্বল টপিক রিভিশন`,
+                subjectId,
+                subjectName: sub?.name,
+                topicId,
+                topicName,
+              },
+              `/question-bank/topic/${sub?.slug || subjectId}/quiz`
+            );
+          }}
+          onOpenAuthModal={onOpenAuthModal}
+        />
+      )}
+
+      {/* 7. FAVORITES */}
       {currentView === 'favorites' && (
         <FavoritesView
           userId={userId || null}
           subjects={subjects}
-          onBack={() => setCurrentView('subjects')}
-          onPracticeQuestions={handlePracticeCustomQuestions}
-          onOpenAuthModal={() => {
-            if (onOpenAuthModal) onOpenAuthModal();
+          onBack={handleBackToTopicHub}
+          onPracticeQuestions={(customQuestions, title) => {
+            setReaderQuestions(customQuestions);
+            setReaderTitle(title);
+            setReaderTotalCount(customQuestions.length);
+            setReaderPage(1);
+            setReaderQuery(null);
+            setReaderQuizScope(null);
+            setCurrentView('reader');
           }}
+          onOpenAuthModal={() => onOpenAuthModal?.()}
         />
       )}
 
-      {/* VIEW: STUDENT PERFORMANCE ANALYTICS */}
+      {/* 8. STUDENT ANALYTICS */}
       {currentView === 'analytics' && userId && (
         <StudentAnalyticsDashboard
           userId={userId}
           subjects={subjects}
-          onBack={() => setCurrentView('subjects')}
+          onBack={handleBackToTopicHub}
           onOpenAuthModal={onOpenAuthModal}
           onStartQuizWithConfig={(sub, top) => {
-            handleOpenQuizSetup(sub, top);
+            if (sub) {
+              handleOpenScopedQuiz(
+                {
+                  title: top ? top.name : sub.name,
+                  subjectId: sub.id,
+                  subjectName: sub.name,
+                  topicId: top?.id,
+                  topicName: top?.name,
+                  totalQuestions: top ? top.questionCount : sub.questionCount,
+                },
+                `/question-bank/topic/${sub.slug || sub.id}/quiz`
+              );
+            } else {
+              setQuizPreselectedSubject(null);
+              setQuizPreselectedTopic(null);
+              setIsQuizConfigOpen(true);
+            }
           }}
           onViewQuizHistory={() => setIsQuizHistoryOpen(true)}
         />
       )}
 
       {currentView === 'analytics' && !userId && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-4 max-w-md mx-auto my-8 animate-fade-in shadow-xs">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-4 max-w-md mx-auto my-8 shadow-xs">
           <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto">
             <BarChart3 className="w-6 h-6" />
           </div>
-          <h2 className="text-lg font-bold text-slate-900">
-            লগইন করে আপনার অ্যানালিটিক্স দেখুন
-          </h2>
+          <h2 className="text-lg font-bold text-slate-900">লগইন করে আপনার অ্যানালিটিক্স দেখুন</h2>
           <p className="text-xs text-slate-500">
             আপনার প্রস্তুতি বিশ্লেষণ, দুর্বল ও শক্তিশালী টপিকের সঠিক ডেটা দেখতে সাইন ইন করুন।
           </p>
@@ -615,20 +640,7 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
         </div>
       )}
 
-      {/* VIEW: ACTIVE QUIZ PLAYER & EXAM ENGINE */}
-      {currentView === 'quiz' && activeQuizAttempt && activeQuizConfig && (
-        <QuizPlayerView
-          initialAttempt={activeQuizAttempt}
-          questions={activeQuizQuestions}
-          config={activeQuizConfig}
-          userId={userId}
-          onExit={handleExitQuiz}
-          onOpenAuthModal={onOpenAuthModal}
-          onViewAnalytics={() => setCurrentView('analytics')}
-        />
-      )}
-
-      {/* VIEW: LIVE MODEL TESTS LIST */}
+      {/* 9. LIVE MODEL TESTS */}
       {currentView === 'modelTests' && (
         <ModelTestListView
           modelTests={modelTests}
@@ -654,8 +666,11 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
               setCurrentView('modelTestLeaderboard');
             } else {
               setSelectedModelTest(test);
-              // Upcoming test: show info modal or scroll
-              alert(`এই পরীক্ষাটি শুরু হবে: ${test.startsAt?.toDate ? test.startsAt.toDate().toLocaleString('bn-BD') : ''}`);
+              alert(
+                `এই পরীক্ষাটি শুরু হবে: ${
+                  test.startsAt?.toDate ? test.startsAt.toDate().toLocaleString('bn-BD') : ''
+                }`
+              );
             }
           }}
           onViewLeaderboard={(test) => {
@@ -666,7 +681,6 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
         />
       )}
 
-      {/* VIEW: LIVE MODEL TEST PLAYER */}
       {currentView === 'modelTestPlayer' && selectedModelTest && userId && (
         <LiveModelTestPlayer
           test={selectedModelTest}
@@ -675,16 +689,15 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
           userName="পরীক্ষার্থী"
           onExit={() => {
             setCurrentView('modelTests');
-            loadModelTests();
+            void loadModelTests();
           }}
           onViewLeaderboard={() => {
             setCurrentView('modelTestLeaderboard');
-            loadModelTests();
+            void loadModelTests();
           }}
         />
       )}
 
-      {/* VIEW: MODEL TEST LEADERBOARD & MERIT LIST */}
       {currentView === 'modelTestLeaderboard' && selectedModelTest && (
         <ModelTestLeaderboardView
           test={selectedModelTest}
@@ -693,17 +706,19 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
         />
       )}
 
-      {/* VIEW: PREVIOUS EXAMS & JOB SOLUTIONS ARCHIVE */}
+      {/* 10. JOB SOLUTIONS ARCHIVE */}
       {currentView === 'jobSolutions' && (
-        <React.Suspense fallback={<div className="p-8 text-center text-slate-500">আর্কাইভ লোড হচ্ছে…</div>}>
+        <React.Suspense
+          fallback={<div className="p-8 text-center text-slate-500">আর্কাইভ লোড হচ্ছে…</div>}
+        >
           <JobSolutionsArchiveView
-            onBackToSubjects={() => setCurrentView('subjects')}
+            onBackToSubjects={handleBackToTopicHub}
             userId={userId}
           />
         </React.Suspense>
       )}
 
-      {/* QUIZ CONFIGURATION MODAL */}
+      {/* MODALS */}
       <QuizConfigModal
         isOpen={isQuizConfigOpen}
         onClose={() => setIsQuizConfigOpen(false)}
@@ -715,7 +730,6 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
         onStartQuiz={handleStartQuiz}
       />
 
-      {/* QUIZ HISTORY MODAL */}
       <QuizHistoryModal
         isOpen={isQuizHistoryOpen}
         onClose={() => setIsQuizHistoryOpen(false)}

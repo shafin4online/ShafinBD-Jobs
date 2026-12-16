@@ -1,4 +1,4 @@
-import { QuizQuestionSnapshot } from './questionBank';
+import type { QuizQuestionSnapshot } from './questionBank.js';
 
 export type JobSolutionCategory = 'bcs' | 'primary' | 'bank' | 'ntrca' | 'ministry';
 

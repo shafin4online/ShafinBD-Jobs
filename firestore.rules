@@ -17,6 +17,17 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.token.admin == true;
     }
 
+    // Domain validator for users/{userId}/questionNotes/{questionId}
+    // Enforces schema, types, noteText <= 2000 chars, and immutable questionId binding
+    // on both create and update operations.
+    function isValidQuestionNote(questionId, data) {
+      return data.keys().hasOnly(['questionId', 'noteText', 'updatedAt']) &&
+        data.noteText is string &&
+        data.noteText.size() <= 2000 &&
+        (!('questionId' in data) || (data.questionId is string && data.questionId == questionId)) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     // Question Bank: Subjects
     match /subjects/{subjectId} {
       allow read: if true;
@@ -45,6 +56,20 @@ service cloud.firestore {
     // Private answer keys are accessible only to the Admin SDK on the server.
     match /questionAnswerKeys/{questionId} {
       allow read, write: if false;
+    }
+
+    // Topic Guru: Community Question Analytics (public aggregates, server-only writes)
+    // Fields: questionId, totalRespondents, correctCount, wrongCount, unansweredCount, optionCounts, updatedAt
+    match /questionStats/{questionId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Topic Guru: Question Error Reports (created via server API /api/question-bank/analytics)
+    // Fields: id, questionId, userId, reason, details, status, createdAt
+    match /questionReports/{reportId} {
+      allow read, update: if isAdmin();
+      allow create, delete: if false;
     }
 
     // Question Bank: Import Logs
@@ -115,6 +140,20 @@ service cloud.firestore {
         allow read, write: if isOwner(userId);
       }
 
+      // Topic Guru: Per-Node Aggregated Progress (Subject, Topic, Subtopic, Branch)
+      // Fields: nodeId, viewedCount, favoriteCount, answeredCount, correctCount, wrongCount, updatedAt
+      match /nodeStats/{nodeId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // Topic Guru: Personal Per-Question Notes
+      // Fields: questionId (string == docId), noteText (string <= 2000), updatedAt (timestamp)
+      match /questionNotes/{questionId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          isValidQuestionNote(questionId, request.resource.data);
+      }
+
       // Student Favorite / Bookmarked Questions
       match /favorites/{questionId} {
         allow read, write: if isOwner(userId);
@@ -140,7 +179,7 @@ service cloud.firestore {
           request.resource.data.mode in ['subject', 'topic', 'mixed', 'bcs-mock', 'smart-revision', 'favorites', 'wrong', 'unanswered'] &&
           request.resource.data.totalQuestions is number &&
           request.resource.data.totalQuestions > 0 &&
-          request.resource.data.totalQuestions <= 100 &&
+          request.resource.data.totalQuestions <= 200 &&
           request.resource.data.questionIds is list &&
           request.resource.data.questionIds.size() == request.resource.data.totalQuestions &&
           request.resource.data.answers is map &&

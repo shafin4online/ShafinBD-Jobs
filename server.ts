@@ -3,14 +3,15 @@ import path from 'path';
 import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import sendNotificationHandler from './api/send-notification.js';
-import quizSubmitHandler from './api/quiz-submit';
-import questionBankImportHandler from './api/question-bank/import';
-import questionBankQuestionsHandler from './api/question-bank/questions';
-import questionBankPracticeCheckHandler from './api/question-bank/practice-check';
-import questionBankSeedHandler from './api/question-bank/seed';
-import questionBankArchiveHandler from './api/question-bank/archive';
-import questionBankArchiveReviewHandler from './api/question-bank/archive-review';
-import modelTestsHandler from './api/model-tests';
+import quizSubmitHandler from './api/quiz-submit.js';
+import questionBankImportHandler from './api/question-bank/import.js';
+import questionBankQuestionsHandler from './api/question-bank/questions.js';
+import questionBankPracticeCheckHandler from './api/question-bank/practice-check.js';
+import questionBankSeedHandler from './api/question-bank/seed.js';
+import questionBankArchiveHandler from './api/question-bank/archive.js';
+import questionBankArchiveReviewHandler from './api/question-bank/archive-review.js';
+import questionBankAnalyticsHandler from './api/question-bank/analytics.js';
+import modelTestsHandler from './api/model-tests.js';
 
 const app = express();
 const PORT = 3000;
@@ -64,6 +65,10 @@ app.get('/api/question-bank/archive', (req, res) => {
 
 app.post('/api/question-bank/archive-review', (req, res) => {
   questionBankArchiveReviewHandler(req, res);
+});
+
+app.all('/api/question-bank/analytics', (req, res) => {
+  questionBankAnalyticsHandler(req, res);
 });
 
 // Student-safe model-test reads and server-authoritative attempts.
