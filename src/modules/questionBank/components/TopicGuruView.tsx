@@ -36,6 +36,11 @@ import {
 } from '../utils/questionBankRouter';
 import { getTopics } from '../services/topicService';
 import { getSubtopicsByTopic } from '../services/subtopicService';
+import {
+  isPgBackendActive,
+  pgGetTaxonomyAll,
+  type PgTaxonomyNode,
+} from '../services/pgQuestionBankClient';
 import { TopicNodeCard } from './TopicNodeCard';
 import { TopicQuizScope } from './TopicQuizSetupView';
 
@@ -102,6 +107,7 @@ function countDescendantNodes(node: BanglaCategoryNode): number {
 export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
   subjects,
   isLoadingSubjects,
+  userId,
   nodeStats,
   favoriteCounts,
   activeSubject,
@@ -122,11 +128,39 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
   const [trackFilter, setTrackFilter] = useState<'all' | 'core' | 'exam'>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // Full PostgreSQL taxonomy lookup map (covers all depths: Subject -> Branch -> Era -> Topic -> Subtopic)
+  const [pgActive, setPgActive] = useState(false);
+  const [pgNodesById, setPgNodesById] = useState<Record<string, PgTaxonomyNode>>({});
+
   // Topics & Subtopics for currently selected subject
   const [topics, setTopics] = useState<QuestionBankTopic[]>([]);
   const [loadingTopics, setLoadingTopics] = useState(false);
   const [subtopicsByTopic, setSubtopicsByTopic] = useState<Record<string, QuestionBankSubtopic[]>>({});
   const [loadingSubtopics, setLoadingSubtopics] = useState(false);
+
+  // Hydrate full PG taxonomy once (and refresh user stats when auth state changes)
+  useEffect(() => {
+    let cancelled = false;
+    isPgBackendActive()
+      .then(async (active) => {
+        if (cancelled) return;
+        setPgActive(active);
+        if (!active) return;
+        const { nodes } = await pgGetTaxonomyAll();
+        if (cancelled) return;
+        const map: Record<string, PgTaxonomyNode> = {};
+        for (const n of nodes) {
+          map[n.id] = n;
+        }
+        setPgNodesById(map);
+      })
+      .catch((err) => {
+        console.warn('PG full taxonomy hydration skipped:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   // Fetch topics when drilling into a subject
   useEffect(() => {
@@ -393,17 +427,23 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
         ) : (
           <div className="space-y-3.5">
             {visibleSubjects.map((sub, idx) => {
+              const pgSub = pgNodesById[sub.id];
               const stats = nodeStats[sub.id];
-              const readCount = stats?.viewedCount || 0;
-              const favCount = favoriteCounts[sub.id] || stats?.favoriteCount || 0;
+              const readCount = Math.max(pgSub?.userStats?.readCount || 0, stats?.viewedCount || 0);
+              const favCount = Math.max(
+                pgSub?.userStats?.favoriteCount || 0,
+                favoriteCounts[sub.id] || stats?.favoriteCount || 0
+              );
               const accuracy =
-                stats && stats.answeredCount > 0
+                pgSub?.userStats?.accuracy ??
+                (stats && stats.answeredCount > 0
                   ? Math.round((stats.correctCount / stats.answeredCount) * 100)
-                  : null;
+                  : null);
               const isBangla = isBanglaSubjectItem(sub);
               const subtopicCount = isBangla
-                ? countDescendantNodes(BANGLA_CATEGORY_TREE)
-                : sub.topicCount || 0;
+                ? pgSub?.subtopicCount || countDescendantNodes(BANGLA_CATEGORY_TREE)
+                : pgSub?.subtopicCount || sub.topicCount || 0;
+              const liveQuestionCount = pgSub ? pgSub.questionCount : sub.questionCount;
               const subSlug = isBangla ? 'bangla' : sub.slug || sub.id;
               const subUrl = getTopicNodeUrl(subSlug);
 
@@ -413,7 +453,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
                   index={idx}
                   title={sub.name}
                   subtitle={sub.description}
-                  questionCount={sub.questionCount}
+                  questionCount={liveQuestionCount}
                   subtopicCount={subtopicCount}
                   readCount={readCount}
                   favoriteCount={favCount}
@@ -424,7 +464,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
                     onOpenQuestions({
                       subject: sub,
                       title: `${sub.name} — সকল প্রশ্ন`,
-                      totalCount: sub.questionCount,
+                      totalCount: liveQuestionCount,
                       url: getTopicNodeUrl(subSlug, null, null, 'questions'),
                     })
                   }
@@ -448,7 +488,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
                         title: sub.name,
                         subjectId: sub.id,
                         subjectName: sub.name,
-                        totalQuestions: sub.questionCount,
+                        totalQuestions: liveQuestionCount,
                       },
                       getTopicNodeUrl(subSlug, null, null, 'quiz')
                     )
@@ -475,45 +515,96 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
       ? items.filter((n) => n.name.toLowerCase().includes(searchQuery.trim().toLowerCase()))
       : items;
 
+    const getPgNodeForBangla = (node: BanglaCategoryNode): PgTaxonomyNode | undefined => {
+      if (node.id === 'bangla') return pgNodesById['subject-bangla'];
+      return pgNodesById[node.id];
+    };
+
+    const getBanglaNodeQuestionCount = (node: BanglaCategoryNode): number | null => {
+      const pgNode = getPgNodeForBangla(node);
+      if (pgNode) return pgNode.questionCount;
+      if (node.id === 'bangla') return activeSubject.questionCount;
+      if (pgActive) return null;
+      return resolveBanglaNodeQuestionCount(node, activeSubject.questionCount, topics, subtopicsByTopic);
+    };
+
     const getBanglaNodeReadAndFav = (node: BanglaCategoryNode) => {
+      const pgNode = getPgNodeForBangla(node);
+      if (pgNode) {
+        return {
+          read: Math.max(pgNode.userStats?.readCount || 0, nodeStats[pgNode.id]?.viewedCount || 0),
+          fav: Math.max(pgNode.userStats?.favoriteCount || 0, favoriteCounts[pgNode.id] || 0),
+          accuracy: pgNode.userStats?.accuracy ?? null,
+        };
+      }
       const target = resolveBanglaTaxonomyTarget(node);
       if (target?.subtopicId) {
         return {
           read: nodeStats[target.subtopicId]?.viewedCount || 0,
           fav: favoriteCounts[target.subtopicId] || 0,
+          accuracy: null,
         };
       }
       if (target?.topicId) {
         return {
           read: nodeStats[target.topicId]?.viewedCount || 0,
           fav: favoriteCounts[target.topicId] || 0,
+          accuracy: null,
         };
       }
       if (target?.topicIds) {
         const read = target.topicIds.reduce((s, id) => s + (nodeStats[id]?.viewedCount || 0), 0);
         const fav = target.topicIds.reduce((s, id) => s + (favoriteCounts[id] || 0), 0);
-        return { read, fav };
+        return { read, fav, accuracy: null };
       }
       return {
         read: nodeStats[activeSubject.id]?.viewedCount || 0,
         fav: favoriteCounts[activeSubject.id] || 0,
+        accuracy: null,
       };
     };
 
     const openQuestionsForBanglaNode = (node: BanglaCategoryNode) => {
-      const target = resolveBanglaTaxonomyTarget(node);
-      const qCount = resolveBanglaNodeQuestionCount(node, activeSubject.questionCount, topics, subtopicsByTopic) || 0;
+      const pgNode = getPgNodeForBangla(node);
+      const qCount = getBanglaNodeQuestionCount(node) || 0;
       const nodeUrl = `${getCategoryNodeUrl(node)}/questions`;
 
       if (node.id === 'bangla') {
         onOpenQuestions({
           subject: activeSubject,
           title: `${activeSubject.name} — সকল প্রশ্ন`,
-          totalCount: activeSubject.questionCount,
+          totalCount: pgNode?.questionCount ?? activeSubject.questionCount,
           url: nodeUrl,
         });
         return;
       }
+
+      // When PostgreSQL backend is active, pass the exact PG taxonomy node ID directly
+      // instead of remapping to legacy Firestore IDs.
+      if (pgActive || pgNode) {
+        const directTopic: QuestionBankTopic = {
+          id: node.id,
+          subjectId: activeSubject.id,
+          name: node.name,
+          slug: node.slug,
+          questionCount: qCount,
+          subtopicCount: pgNode?.subtopicCount ?? countDescendantNodes(node),
+          sortOrder: node.sortOrder,
+          isActive: true,
+          createdAt: null as any,
+          updatedAt: null as any,
+        };
+        onOpenQuestions({
+          subject: activeSubject,
+          topic: directTopic,
+          title: node.name,
+          totalCount: qCount,
+          url: nodeUrl,
+        });
+        return;
+      }
+
+      const target = resolveBanglaTaxonomyTarget(node);
       if (target?.topicIds && target.topicIds.length > 0) {
         onOpenQuestions({
           subject: activeSubject,
@@ -571,9 +662,27 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
     };
 
     const openQuizForBanglaNode = (node: BanglaCategoryNode) => {
-      const target = resolveBanglaTaxonomyTarget(node);
-      const qCount = resolveBanglaNodeQuestionCount(node, activeSubject.questionCount, topics, subtopicsByTopic);
+      const pgNode = getPgNodeForBangla(node);
+      const qCount = getBanglaNodeQuestionCount(node);
       const quizUrl = `${getCategoryNodeUrl(node)}/quiz`;
+
+      if (pgActive || pgNode) {
+        onOpenScopedQuiz(
+          {
+            title: node.name,
+            subjectId: activeSubject.id,
+            subjectName: activeSubject.name,
+            topicId: node.id === 'bangla' ? undefined : node.id,
+            topicName: node.id === 'bangla' ? undefined : node.name,
+            subtopicId: null,
+            totalQuestions: qCount,
+          },
+          quizUrl
+        );
+        return;
+      }
+
+      const target = resolveBanglaTaxonomyTarget(node);
       onOpenScopedQuiz(
         {
           title: node.name,
@@ -684,14 +793,10 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
         ) : (
           <div className="space-y-3.5">
             {filteredItems.map((node, idx) => {
-              const qCount = resolveBanglaNodeQuestionCount(
-                node,
-                activeSubject.questionCount,
-                topics,
-                subtopicsByTopic
-              );
-              const subCount = countDescendantNodes(node);
-              const { read, fav } = getBanglaNodeReadAndFav(node);
+              const qCount = getBanglaNodeQuestionCount(node);
+              const pgNode = getPgNodeForBangla(node);
+              const subCount = pgNode ? pgNode.subtopicCount : countDescendantNodes(node);
+              const { read, fav, accuracy } = getBanglaNodeReadAndFav(node);
               const nodeUrl = getCategoryNodeUrl(node);
 
               return (
@@ -704,6 +809,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
                   subtopicCount={subCount}
                   readCount={read}
                   favoriteCount={fav}
+                  accuracyPercent={accuracy}
                   copied={copiedId === node.id}
                   onCopyUrl={() => handleCopyLink(node.id, nodeUrl)}
                   onAllQuestions={() => openQuestionsForBanglaNode(node)}
@@ -862,6 +968,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
         ) : (
           <div className="space-y-3.5">
             {filteredSubtopics.map((st, idx) => {
+              const pgSt = pgNodesById[st.id];
               const stStats = nodeStats[st.id];
               const stUrl = getTopicNodeUrl(subSlug, activeTopic.slug || activeTopic.id, st.slug || st.id);
               return (
@@ -870,10 +977,11 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
                   index={idx}
                   title={st.name}
                   subtitle={st.description}
-                  questionCount={st.questionCount}
+                  questionCount={pgSt ? pgSt.questionCount : st.questionCount}
                   subtopicCount={0}
-                  readCount={stStats?.viewedCount || 0}
-                  favoriteCount={favoriteCounts[st.id] || 0}
+                  readCount={Math.max(pgSt?.userStats?.readCount || 0, stStats?.viewedCount || 0)}
+                  favoriteCount={Math.max(pgSt?.userStats?.favoriteCount || 0, favoriteCounts[st.id] || 0)}
+                  accuracyPercent={pgSt?.userStats?.accuracy ?? null}
                   copied={copiedId === st.id}
                   onCopyUrl={() => handleCopyLink(st.id, stUrl)}
                   onAllQuestions={() =>
@@ -918,6 +1026,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
       ) : (
         <div className="space-y-3.5">
           {filteredTopics.map((t, idx) => {
+            const pgT = pgNodesById[t.id];
             const tStats = nodeStats[t.id];
             const tUrl = getTopicNodeUrl(subSlug, t.slug || t.id);
             return (
@@ -926,10 +1035,11 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
                 index={idx}
                 title={t.name}
                 subtitle={t.description}
-                questionCount={t.questionCount}
-                subtopicCount={t.subtopicCount}
-                readCount={tStats?.viewedCount || 0}
-                favoriteCount={favoriteCounts[t.id] || 0}
+                questionCount={pgT ? pgT.questionCount : t.questionCount}
+                subtopicCount={pgT ? pgT.subtopicCount : t.subtopicCount}
+                readCount={Math.max(pgT?.userStats?.readCount || 0, tStats?.viewedCount || 0)}
+                favoriteCount={Math.max(pgT?.userStats?.favoriteCount || 0, favoriteCounts[t.id] || 0)}
+                accuracyPercent={pgT?.userStats?.accuracy ?? null}
                 copied={copiedId === t.id}
                 onCopyUrl={() => handleCopyLink(t.id, tUrl)}
                 onAllQuestions={() =>

@@ -74,6 +74,18 @@ export async function pgGetTaxonomy(parentId?: string | null): Promise<{
   return { globalStats: data.globalStats, nodes: data.nodes || [] };
 }
 
+export async function pgGetTaxonomyAll(): Promise<{
+  globalStats: { totalQuestions: number; taggedQuestions: number };
+  nodes: PgTaxonomyNode[];
+}> {
+  const res = await fetch(apiUrl('/api/pg/taxonomy?all=true'), {
+    headers: await getAuthHeaders(false),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) throw new Error(data.error || 'Could not load full taxonomy.');
+  return { globalStats: data.globalStats, nodes: data.nodes || [] };
+}
+
 export async function pgGetQuestions(params: {
   nodeId?: string;
   examCategory?: string;

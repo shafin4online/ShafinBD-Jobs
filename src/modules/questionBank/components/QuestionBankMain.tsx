@@ -29,6 +29,7 @@ import {
 import { mergeSubjectsWithTopicGuruCatalog } from '../data/topicGuruCatalog';
 import {
   canonicalizeQuestionBankUrl,
+  getCategoryNodeUrl,
   parseQuestionBankUrl,
   navigateToQuestionBankUrl,
   normalizeSlug,
@@ -493,7 +494,7 @@ export const QuestionBankMain: React.FC<QuestionBankMainProps> = ({
             setCurrentView('topicGuru');
             navigateToQuestionBankUrl(
               activeBanglaNode
-                ? `/question-bank/topic/${activeBanglaNode.slug || 'bangla'}`
+                ? getCategoryNodeUrl(activeBanglaNode)
                 : activeSubject
                 ? `/question-bank/topic/${activeSubject.slug || activeSubject.id}`
                 : '/question-bank/topic'

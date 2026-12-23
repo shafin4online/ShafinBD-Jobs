@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../../../lib/firebase';
 import { apiUrl } from '../../../lib/apiBase';
+import { isPgBackendActive, pgSubmitQuiz } from './pgQuestionBankClient';
 import {
   QuizAttempt,
   QuizConfigOptions,
@@ -21,6 +22,8 @@ import {
   CorrectAnswer,
   QuestionDifficulty,
 } from '../../../types/questionBank';
+
+const PG_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Convert QuestionBankQuestion to QuizQuestionSnapshot with explicit order index
@@ -163,6 +166,9 @@ export const saveQuizAnswer = async (
   selectedAnswer: CorrectAnswer | null,
   timeSpentSeconds = 0
 ): Promise<void> => {
+  if (PG_UUID_RE.test(attemptId) && (await isPgBackendActive())) {
+    return;
+  }
   try {
     const attemptDoc = doc(db, 'users', userId, 'quizAttempts', attemptId);
     await updateDoc(attemptDoc, {
@@ -184,6 +190,9 @@ export const markForReview = async (
   attemptId: string,
   markedQuestionIds: string[]
 ): Promise<void> => {
+  if (PG_UUID_RE.test(attemptId) && (await isPgBackendActive())) {
+    return;
+  }
   try {
     const attemptDoc = doc(db, 'users', userId, 'quizAttempts', attemptId);
     await updateDoc(attemptDoc, {
@@ -221,6 +230,87 @@ export const submitQuizAttemptWithAnswers = async (params: {
     markedQuestionIds,
     timeTakenSeconds,
   } = params;
+
+  // PostgreSQL-backed Quiz Attempt: grade authoritatively via /api/pg/quiz/submit
+  if (PG_UUID_RE.test(attemptId) && (await isPgBackendActive())) {
+    const pgRes = await pgSubmitQuiz({
+      attemptId,
+      answers: userAnswers,
+    });
+    const rawAtt = pgRes.attempt || {};
+    const rawQuestions: any[] = Array.isArray(pgRes.questions) ? pgRes.questions : [];
+    const snapshots: QuizQuestionSnapshot[] = rawQuestions.map((r, idx) => ({
+      id: String(r.question_id || r.id),
+      order: Number(r.question_order ?? idx),
+      question: r.question_text || r.question || '',
+      options: r.options || {
+        A: r.option_a || '',
+        B: r.option_b || '',
+        C: r.option_c || '',
+        D: r.option_d || '',
+        ...(r.option_e ? { E: r.option_e } : {}),
+      },
+      correctAnswer: String(r.correct_answer || r.correctAnswer || '').trim().toUpperCase() as CorrectAnswer,
+      explanation: r.explanation || '',
+      subjectId: String(r.subject_id || rawAtt.node_id || ''),
+      topicId: String(r.topic_id || rawAtt.node_id || ''),
+      source: r.source_citation || r.source || '',
+    }));
+
+    const gradedAnswers: QuizAttempt['answers'] = {};
+    for (const snap of snapshots) {
+      const submitted = userAnswers[snap.id];
+      const sel = submitted?.selectedAnswer ?? null;
+      gradedAnswers[snap.id] = {
+        selectedAnswer: sel,
+        isCorrect: sel !== null && sel === snap.correctAnswer,
+        timeSpentSeconds: submitted?.timeSpentSeconds,
+      };
+    }
+
+    const correctAnswers = Number(rawAtt.correct_answers || 0);
+    const wrongAnswers = Number(rawAtt.wrong_answers || 0);
+    const skippedAnswers = Number(rawAtt.skipped_answers || 0);
+    const score = Number(rawAtt.score || 0);
+    const percentage = Number(rawAtt.percentage || 0);
+
+    const startedDate = rawAtt.started_at ? new Date(rawAtt.started_at) : new Date();
+    const completedDate = rawAtt.completed_at ? new Date(rawAtt.completed_at) : new Date();
+
+    const mappedAttempt: QuizAttempt = {
+      id: String(rawAtt.id || attemptId),
+      userId,
+      title: rawAtt.title || 'Random Quiz',
+      mode: rawAtt.node_id ? 'topic' : 'subject',
+      questionIds: snapshots.map((q) => q.id),
+      answers: gradedAnswers,
+      markedQuestionIds,
+      currentQuestionIndex: 0,
+      totalQuestions: Number(rawAtt.total_questions || snapshots.length),
+      answeredCount: Number(rawAtt.answered_count || correctAnswers + wrongAnswers),
+      correctAnswers,
+      wrongAnswers,
+      skippedAnswers,
+      score,
+      percentage,
+      negativeMarkingPerWrong: Number(rawAtt.negative_marking || 0),
+      durationSeconds: Number(rawAtt.duration_seconds || 0),
+      timeTakenSeconds: Number(rawAtt.time_taken_seconds ?? timeTakenSeconds),
+      status: 'completed',
+      startedAt: Timestamp.fromDate(startedDate),
+      completedAt: Timestamp.fromDate(completedDate),
+      questionsSnapshot: snapshots,
+    };
+
+    return {
+      attempt: mappedAttempt,
+      correctAnswers,
+      wrongAnswers,
+      skippedAnswers,
+      score,
+      percentage,
+    };
+  }
 
   // Server-Authoritative Evaluation via /api/quiz/submit
   try {
@@ -342,6 +432,9 @@ export const abandonQuizAttempt = async (
   attemptId: string,
   timeTakenSeconds = 0
 ): Promise<void> => {
+  if (PG_UUID_RE.test(attemptId) && (await isPgBackendActive())) {
+    return;
+  }
   try {
     const attemptDoc = doc(db, 'users', userId, 'quizAttempts', attemptId);
     await updateDoc(attemptDoc, {

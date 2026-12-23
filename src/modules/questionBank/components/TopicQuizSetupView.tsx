@@ -13,16 +13,19 @@ import {
   AlertCircle,
   Play,
 } from 'lucide-react';
+import { Timestamp } from 'firebase/firestore';
 import {
   QuestionBankQuestion,
   QuizAttempt,
   QuizConfigOptions,
   QuizQuestionPoolFilter,
+  QuizQuestionSnapshot,
 } from '../../../types/questionBank';
 import { getQuestions, getRandomQuestions } from '../services/questionService';
 import { getUserFavoritesMap } from '../services/favoriteService';
 import { getUserQuestionProgressBatch } from '../services/progressService';
 import { startQuizAttempt } from '../services/quizService';
+import { isPgBackendActive, pgStartQuiz } from '../services/pgQuestionBankClient';
 
 export interface TopicQuizScope {
   title: string;
@@ -81,6 +84,101 @@ export const TopicQuizSetupView: React.FC<TopicQuizSetupViewProps> = ({
     setIsStarting(true);
 
     try {
+      if (await isPgBackendActive()) {
+        const nodeId = scope.subtopicId || scope.topicId || scope.subjectId || undefined;
+        const pgData = await pgStartQuiz({
+          title: `${scope.title} — Random Quiz`,
+          nodeId,
+          poolFilter,
+          questionCount: safeCount,
+          durationMinutes: safeMinutes,
+          negativeMarking,
+          lockOnSelect,
+          layoutMode,
+        });
+
+        const rawQuestions: any[] = Array.isArray(pgData.questions) ? pgData.questions : [];
+        if (rawQuestions.length === 0) {
+          setError(
+            poolFilter === 'all'
+              ? 'এই টপিকে এখনো পর্যাপ্ত প্রশ্ন যুক্ত করা হয়নি।'
+              : `নির্বাচিত "${poolFilter}" ফিল্টারে এই টপিকে কোনো প্রশ্ন পাওয়া যায়নি। "All" সিলেক্ট করে চেষ্টা করুন।`
+          );
+          setIsStarting(false);
+          return;
+        }
+
+        const snapshots: QuizQuestionSnapshot[] = rawQuestions.map((q, idx) => ({
+          id: String(q.id),
+          order: Number(q.order ?? idx),
+          question: q.question,
+          options: q.options,
+          correctAnswer: '' as any,
+          explanation: '',
+          subjectId: scope.subjectId,
+          subjectName: scope.subjectName || scope.title,
+          topicId: scope.topicId,
+          topicName: scope.topicName,
+          subtopicId: scope.subtopicId ?? null,
+          difficulty: q.difficulty,
+          source: q.source,
+          examName: q.examName,
+          examYear: q.examYear,
+        }));
+
+        const config: QuizConfigOptions = {
+          title: `${scope.title} — Random Quiz`,
+          mode: scope.topicId ? 'topic' : 'subject',
+          subjectId: scope.subjectId,
+          subjectName: scope.subjectName || scope.title,
+          topicId: scope.topicId,
+          topicIds: scope.topicIds,
+          topicName: scope.topicName,
+          subtopicId: scope.subtopicId ?? null,
+          subtopicName: scope.subtopicName,
+          poolFilter,
+          questionCount: snapshots.length,
+          durationSeconds: safeMinutes * 60,
+          negativeMarkingPerWrong: negativeMarking,
+          lockOnSelect,
+          layoutMode,
+        };
+
+        const rawAtt = pgData.attempt || {};
+        const startedDate = rawAtt.started_at ? new Date(rawAtt.started_at) : new Date();
+        const attempt: QuizAttempt = {
+          id: String(rawAtt.id),
+          userId,
+          title: rawAtt.title || config.title || 'কুইজ অনুশীলন',
+          mode: config.mode,
+          subjectId: config.subjectId,
+          subjectName: config.subjectName,
+          topicId: config.topicId,
+          topicName: config.topicName,
+          subtopicId: config.subtopicId ?? null,
+          questionIds: snapshots.map((q) => q.id),
+          answers: {},
+          markedQuestionIds: [],
+          currentQuestionIndex: 0,
+          totalQuestions: Number(rawAtt.total_questions || snapshots.length),
+          answeredCount: 0,
+          correctAnswers: 0,
+          wrongAnswers: 0,
+          skippedAnswers: 0,
+          score: 0,
+          percentage: 0,
+          negativeMarkingPerWrong: Number(rawAtt.negative_marking ?? negativeMarking),
+          durationSeconds: Number(rawAtt.duration_seconds ?? safeMinutes * 60),
+          timeTakenSeconds: 0,
+          status: 'in-progress',
+          startedAt: Timestamp.fromDate(startedDate),
+          questionsSnapshot: snapshots,
+        };
+
+        onStartQuiz(attempt, rawQuestions as QuestionBankQuestion[], config);
+        return;
+      }
+
       let picked: QuestionBankQuestion[] = [];
 
       if (poolFilter === 'all') {
