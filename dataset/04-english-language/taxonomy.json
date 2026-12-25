@@ -1,0 +1,522 @@
+{
+  "root_subject_id": "subject-english-language",
+  "version": "1.0.0",
+  "description": "Portable multi-level taxonomy for Category 4: English Language & Grammar (BCS, Bank, NTRCA, Primary & IBA Question Bank)",
+  "nodes": [
+    {
+      "id": "englang-parts-of-speech-1",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "1. Parts of Speech I: Noun, Pronoun, Determiner, Number & Gender",
+      "slug": "englang-parts-of-speech-1",
+      "description": "Noun classification, countable/uncountable nouns, articles & determiners, singular/plural number, gender, pronouns, word class shifts & prefix/suffix formation.",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-nouns-determiners",
+      "parent_id": "englang-parts-of-speech-1",
+      "ancestor_ids": ["subject-english-language", "englang-parts-of-speech-1"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Noun Classification, Countable/Uncountable & Determiners",
+      "slug": "englang-nouns-determiners",
+      "description": "Proper, common, collective, material & abstract nouns; countable vs. uncountable nouns; articles (a/an/the/zero) and quantifiers (few/little/many/much/some/any).",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-number-gender",
+      "parent_id": "englang-parts-of-speech-1",
+      "ancestor_ids": ["subject-english-language", "englang-parts-of-speech-1"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Number (Singular/Plural) & Gender",
+      "slug": "englang-number-gender",
+      "description": "Irregular & Greek/Latin foreign plurals (criteria, phenomena, alumni, crises, radii), singular/plural-only nouns, and masculine/feminine/common/neuter gender pairs.",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-pronouns",
+      "parent_id": "englang-parts-of-speech-1",
+      "ancestor_ids": ["subject-english-language", "englang-parts-of-speech-1"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Pronouns & Pronoun-Antecedent Agreement",
+      "slug": "englang-pronouns",
+      "description": "Personal, possessive, reflexive, demonstrative, indefinite, distributive, reciprocal & relative pronouns; subjective/objective case (who/whom, I/me), one's, and 231/123 order.",
+      "sort_order": 3
+    },
+    {
+      "id": "englang-word-class-shift",
+      "parent_id": "englang-parts-of-speech-1",
+      "ancestor_ids": ["subject-english-language", "englang-parts-of-speech-1"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Same Word as Different Parts of Speech & Word Formation",
+      "slug": "englang-word-class-shift",
+      "description": "Identifying contextual parts of speech for multifunctional words (fast, down, round, still, but, above, since, before) and noun/verb/adjective/adverb derivation via prefixes & suffixes.",
+      "sort_order": 4
+    },
+
+    {
+      "id": "englang-parts-of-speech-2",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "2. Parts of Speech II: Verb, Modals, Non-Finites, Adjective, Adverb & Conjunction",
+      "slug": "englang-parts-of-speech-2",
+      "description": "Verb classification, causatives, modals, gerund/participle/infinitive distinctions, adjectives, adverbs, negative inversion, conjunctions & discourse linkers.",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-verbs-modals",
+      "parent_id": "englang-parts-of-speech-2",
+      "ancestor_ids": ["subject-english-language", "englang-parts-of-speech-2"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Verb Types, Transitivity, Linking, Causative & Modals",
+      "slug": "englang-verbs-modals",
+      "description": "Transitive, intransitive, cognate, factitive, reflexive, linking/copulative & ergative verbs; causative structures (make/have/get/let/help); modal & semi-modal auxiliaries.",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-non-finite-verbs",
+      "parent_id": "englang-parts-of-speech-2",
+      "ancestor_ids": ["subject-english-language", "englang-parts-of-speech-2"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Non-Finite Verbs: Gerund, Participle & Infinitive",
+      "slug": "englang-non-finite-verbs",
+      "description": "Gerund vs. present participle distinction, verbal noun, past & perfect participles, bare vs. to-infinitive, split infinitive, and verb + gerund/infinitive complements.",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-adjectives-adverbs",
+      "parent_id": "englang-parts-of-speech-2",
+      "ancestor_ids": ["subject-english-language", "englang-parts-of-speech-2"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Adjectives, Adverbs & Negative Inversion",
+      "slug": "englang-adjectives-adverbs",
+      "description": "Adjective types & order (OSASCOMP), attributive vs. predicative, participial adjectives, adverb usage (hard/hardly, late/lately, very/much, enough, too...to) & negative inversion.",
+      "sort_order": 3
+    },
+    {
+      "id": "englang-conjunctions-linkers",
+      "parent_id": "englang-parts-of-speech-2",
+      "ancestor_ids": ["subject-english-language", "englang-parts-of-speech-2"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Conjunctions, Correlatives & Discourse Linkers",
+      "slug": "englang-conjunctions-linkers",
+      "description": "Coordinating, subordinating & correlative conjunctions (no sooner...than, hardly...when, lest...should, either...or, neither...nor) and contrast/cause linkers (despite, whereas, however).",
+      "sort_order": 4
+    },
+
+    {
+      "id": "englang-tense-agreement-verbs",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "3. Tense, Subject-Verb Agreement, Right Form of Verbs & Conditionals",
+      "slug": "englang-tense-agreement-verbs",
+      "description": "Tenses & sequence of tenses, subject-verb agreement, right form of verbs, subjunctive mood, conditional sentences & tag questions.",
+      "sort_order": 3
+    },
+    {
+      "id": "englang-tense-sequence",
+      "parent_id": "englang-tense-agreement-verbs",
+      "ancestor_ids": ["subject-english-language", "englang-tense-agreement-verbs"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Tenses & Sequence of Tenses",
+      "slug": "englang-tense-sequence",
+      "description": "All 12 tenses, time-marker signals (since/for/just/yet/ago/by the time/before/after), present perfect vs. simple past, future perfect & sequence of tenses.",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-subject-verb-agreement",
+      "parent_id": "englang-tense-agreement-verbs",
+      "ancestor_ids": ["subject-english-language", "englang-tense-agreement-verbs"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Subject-Verb Agreement",
+      "slug": "englang-subject-verb-agreement",
+      "description": "Agreement with compound subjects, as well as/along with, either...or/neither...nor, one of the + plural noun, a number of vs. the number of, many a, collectives, fractions & inverted subjects.",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-right-form-subjunctive",
+      "parent_id": "englang-tense-agreement-verbs",
+      "ancestor_ids": ["subject-english-language", "englang-tense-agreement-verbs"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Right Form of Verbs & Subjunctive Mood",
+      "slug": "englang-right-form-subjunctive",
+      "description": "Mandative subjunctive triggers (insist/suggest/demand/vital that + V1), It is high time + V2, wish/would rather/as if, with a view to/look forward to + V-ing & cannot help/worth + V-ing.",
+      "sort_order": 3
+    },
+    {
+      "id": "englang-conditionals-tag",
+      "parent_id": "englang-tense-agreement-verbs",
+      "ancestor_ids": ["subject-english-language", "englang-tense-agreement-verbs"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Conditional Sentences (Zero, 1st, 2nd, 3rd, Mixed) & Tag Questions",
+      "slug": "englang-conditionals-tag",
+      "description": "Zero, first, second, third & mixed conditionals, inverted conditionals (Had I known, Were I, Should he), unless/in case, and high-trap tag questions.",
+      "sort_order": 4
+    },
+
+    {
+      "id": "englang-voice-narration-transform",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "4. Voice, Narration & Sentence Transformations",
+      "slug": "englang-voice-narration-transform",
+      "description": "Active & passive voice, direct & indirect narration, degrees of comparison, and simple/complex/compound & mood transformations.",
+      "sort_order": 4
+    },
+    {
+      "id": "englang-voice-change",
+      "parent_id": "englang-voice-narration-transform",
+      "ancestor_ids": ["subject-english-language", "englang-voice-narration-transform"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Active & Passive Voice",
+      "slug": "englang-voice-change",
+      "description": "Tense-wise passive voice, interrogatives (who/whom/what), imperatives, double objects, reflexive & quasi-passives, non-'by' preposition passives, and infinitive/complex passives.",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-narration-speech",
+      "parent_id": "englang-voice-narration-transform",
+      "ancestor_ids": ["subject-english-language", "englang-voice-narration-transform"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Direct & Indirect Narration (Speech)",
+      "slug": "englang-narration-speech",
+      "description": "Reporting assertive, interrogative, imperative, optative & exclamatory sentences, universal truths, must/let/greetings, and pronoun/time-place shifts.",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-degree-comparison",
+      "parent_id": "englang-voice-narration-transform",
+      "ancestor_ids": ["subject-english-language", "englang-voice-narration-transform"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Degree of Comparison & Interchange of Degrees",
+      "slug": "englang-degree-comparison",
+      "description": "Positive/comparative/superlative transformations (No other, Very few, Than any/most other), double comparatives, Latin comparatives (senior/prior/prefer to) & illogical comparison fixes.",
+      "sort_order": 3
+    },
+    {
+      "id": "englang-sentence-transformation",
+      "parent_id": "englang-voice-narration-transform",
+      "ancestor_ids": ["subject-english-language", "englang-voice-narration-transform"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Sentence Structure & Transformations (Simple, Complex, Compound, Moods)",
+      "slug": "englang-sentence-transformation",
+      "description": "Assertive, interrogative, imperative, optative & exclamatory conversions, affirmative-negative interchange, and simple/complex/compound transformations.",
+      "sort_order": 4
+    },
+
+    {
+      "id": "englang-phrases-clauses",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "5. Phrases, Clauses & Sentence Analysis",
+      "slug": "englang-phrases-clauses",
+      "description": "Identifying phrases and clauses in context, embedded questions, appositives, sentence synthesis, fragments/run-ons & punctuation.",
+      "sort_order": 5
+    },
+    {
+      "id": "englang-phrases-identification",
+      "parent_id": "englang-phrases-clauses",
+      "ancestor_ids": ["subject-english-language", "englang-phrases-clauses"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Kinds & Identification of Phrases",
+      "slug": "englang-phrases-identification",
+      "description": "Contextual identification of noun, adjective, adverbial, prepositional, verb, infinitive, gerundial, participial, appositive & absolute phrases.",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-clauses-identification",
+      "parent_id": "englang-phrases-clauses",
+      "ancestor_ids": ["subject-english-language", "englang-phrases-clauses"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Kinds & Identification of Clauses",
+      "slug": "englang-clauses-identification",
+      "description": "Principal, coordinate & subordinate clauses: noun clauses, defining/non-defining adjective (relative) clauses & all types of adverbial clauses.",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-embedded-synthesis",
+      "parent_id": "englang-phrases-clauses",
+      "ancestor_ids": ["subject-english-language", "englang-phrases-clauses"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Embedded Questions, Appositives, Synthesis & Punctuation",
+      "slug": "englang-embedded-synthesis",
+      "description": "Embedded/indirect question word order, apposition, sentence synthesis, fragment/comma-splice/run-on fixes & punctuation conventions.",
+      "sort_order": 3
+    },
+
+    {
+      "id": "englang-prepositions-phrasal",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "6. Prepositions & Phrasal (Group) Verbs",
+      "slug": "englang-prepositions-phrasal",
+      "description": "Core prepositions of time/place/direction, zero-preposition verbs, appropriate/fixed prepositions & high-frequency phrasal (group) verbs.",
+      "sort_order": 6
+    },
+    {
+      "id": "englang-basic-prepositions",
+      "parent_id": "englang-prepositions-phrasal",
+      "ancestor_ids": ["subject-english-language", "englang-prepositions-phrasal"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Core Prepositions of Time, Place, Direction & Zero Prepositions",
+      "slug": "englang-basic-prepositions",
+      "description": "at/in/on, by/with, between/among, beside/besides, since/for/from, into/onto/across/through, in time vs. on time, die of/from/for, made of/from & zero-preposition verbs.",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-appropriate-prepositions",
+      "parent_id": "englang-prepositions-phrasal",
+      "ancestor_ids": ["subject-english-language", "englang-prepositions-phrasal"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Appropriate (Fixed) Prepositions",
+      "slug": "englang-appropriate-prepositions",
+      "description": "High-yield fixed verb/adjective/noun + preposition collocations (abide by, abstain from, accede to, adept at, adhere to, cope with, devoid of, oblivious of, prone to, vested in).",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-phrasal-group-verbs",
+      "parent_id": "englang-prepositions-phrasal",
+      "ancestor_ids": ["subject-english-language", "englang-prepositions-phrasal"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Phrasal Verbs / Group Verbs",
+      "slug": "englang-phrasal-group-verbs",
+      "description": "High-frequency BCS & Bank group verbs (break, bring, call, carry, come, cut, fall, get, give, go, hold, keep, lay, look, make, pass, pull, put, run, set, stand, take, turn).",
+      "sort_order": 3
+    },
+
+    {
+      "id": "englang-correction-error",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "7. Sentence Correction, Error Spotting & Usage",
+      "slug": "englang-correction-error",
+      "description": "Complete sentence correction, IBA/Bank pinpointing errors, parallelism, dangling/misplaced modifiers, redundancy & usage.",
+      "sort_order": 7
+    },
+    {
+      "id": "englang-sentence-correction",
+      "parent_id": "englang-correction-error",
+      "ancestor_ids": ["subject-english-language", "englang-correction-error"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Complete Sentence Correction (BCS & Bank Pattern)",
+      "slug": "englang-sentence-correction",
+      "description": "Choosing the grammatically accurate complete sentence across mixed tense, agreement, determiner, preposition, and idiomatic traps.",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-pinpoint-error",
+      "parent_id": "englang-correction-error",
+      "ancestor_ids": ["subject-english-language", "englang-correction-error"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Pinpointing Errors (IBA / Bank Underlined-Segment Detection)",
+      "slug": "englang-pinpoint-error",
+      "description": "Identifying the single erroneous segment (or No Error) inside four-part underlined sentences in Bangladesh Bank, Combined Bank & IBA style.",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-parallelism-modifiers",
+      "parent_id": "englang-correction-error",
+      "ancestor_ids": ["subject-english-language", "englang-correction-error"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Parallelism, Dangling/Misplaced Modifiers & Redundancy",
+      "slug": "englang-parallelism-modifiers",
+      "description": "Parallel structure, dangling/misplaced/squinting modifiers, tautology & redundancy (return back, cope up with, discuss about, sufficient enough), double negatives & diction.",
+      "sort_order": 3
+    },
+
+    {
+      "id": "englang-idioms-proverbs",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "8. Idioms, Proverbs & Foreign Expressions",
+      "slug": "englang-idioms-proverbs",
+      "description": "High-yield English idioms & idiomatic phrases, English proverbs & Bangla-English translation, and Latin/French foreign expressions.",
+      "sort_order": 8
+    },
+    {
+      "id": "englang-idioms-phrases",
+      "parent_id": "englang-idioms-proverbs",
+      "ancestor_ids": ["subject-english-language", "englang-idioms-proverbs"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Idioms & Idiomatic Expressions (BCS / Bank High-Yield)",
+      "slug": "englang-idioms-phrases",
+      "description": "Meanings and contextual usage of high-frequency English idioms (Achilles' heel, bolt from the blue, Hobson's choice, swan song, white elephant, maiden speech, dark horse).",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-proverbs-translation",
+      "parent_id": "englang-idioms-proverbs",
+      "ancestor_ids": ["subject-english-language", "englang-idioms-proverbs"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "English Proverbs & Bangla–English Idiomatic Translation",
+      "slug": "englang-proverbs-translation",
+      "description": "Standard English proverbs matched to Bangla equivalents and accurate Bangla-to-English / English-to-Bangla sentence translation.",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-foreign-phrases",
+      "parent_id": "englang-idioms-proverbs",
+      "ancestor_ids": ["subject-english-language", "englang-idioms-proverbs"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Foreign Words, Latin & French Expressions in English",
+      "slug": "englang-foreign-phrases",
+      "description": "Commonly tested Latin, French & foreign phrases (ad hoc, bona fide, carte blanche, de facto, ex officio, fait accompli, faux pas, magnum opus, prima facie, quid pro quo, sine die, ultra vires).",
+      "sort_order": 3
+    },
+
+    {
+      "id": "englang-vocabulary",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "9. Vocabulary Mastery: Synonyms, Antonyms, Spelling & Substitution",
+      "slug": "englang-vocabulary",
+      "description": "High-frequency BCS/Bank/GRE synonyms & antonyms, high-trap English spelling, one-word substitution, and confusing words/homophones.",
+      "sort_order": 9
+    },
+    {
+      "id": "englang-synonyms",
+      "parent_id": "englang-vocabulary",
+      "ancestor_ids": ["subject-english-language", "englang-vocabulary"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Synonyms (BCS, Bank & GRE/IBA High-Frequency)",
+      "slug": "englang-synonyms",
+      "description": "Exact contextual and formal synonyms across BCS, Bank, NTRCA, IBA and GRE high-frequency vocabulary with Bangla nuances.",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-antonyms",
+      "parent_id": "englang-vocabulary",
+      "ancestor_ids": ["subject-english-language", "englang-vocabulary"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Antonyms (BCS, Bank & GRE/IBA High-Frequency)",
+      "slug": "englang-antonyms",
+      "description": "Precise antonyms across BCS, Bank, NTRCA, IBA and GRE high-frequency vocabulary with clear semantic contrast.",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-spelling-check",
+      "parent_id": "englang-vocabulary",
+      "ancestor_ids": ["subject-english-language", "englang-vocabulary"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Correct & Misspelled Words (High-Trap English Spelling)",
+      "slug": "englang-spelling-check",
+      "description": "High-trap British-standard spelling accuracy (accommodate, bureaucracy, committee, lieutenant, millennium, questionnaire, renaissance, sovereignty, supersede, surveillance).",
+      "sort_order": 3
+    },
+    {
+      "id": "englang-one-word-substitution",
+      "parent_id": "englang-vocabulary",
+      "ancestor_ids": ["subject-english-language", "englang-vocabulary"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "One-Word Substitution",
+      "slug": "englang-one-word-substitution",
+      "description": "Single-word equivalents for persons, phobias, manias, killings (-cide), governments (-cracy/-archy), sciences (-logy), places, speeches & concepts.",
+      "sort_order": 4
+    },
+    {
+      "id": "englang-confusing-words-homophones",
+      "parent_id": "englang-vocabulary",
+      "ancestor_ids": ["subject-english-language", "englang-vocabulary"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Confusing Words, Homophones, Homonyms & Pairs of Words",
+      "slug": "englang-confusing-words-homophones",
+      "description": "Distinguishing easily confused pairs (affect/effect, adapt/adopt/adept, allude/elude, complement/compliment, council/counsel, discreet/discrete, elicit/illicit, eminent/imminent, stationary/stationery).",
+      "sort_order": 5
+    },
+
+    {
+      "id": "englang-analogy-comprehension",
+      "parent_id": "subject-english-language",
+      "ancestor_ids": ["subject-english-language"],
+      "depth": 1,
+      "track_group": "core-subject",
+      "name": "10. Analogy, Cloze, Reading Comprehension & Composition",
+      "slug": "englang-analogy-comprehension",
+      "description": "Verbal analogy, contextual single/double-blank sentence completion, short reading comprehension inference & composition fundamentals.",
+      "sort_order": 10
+    },
+    {
+      "id": "englang-verbal-analogy",
+      "parent_id": "englang-analogy-comprehension",
+      "ancestor_ids": ["subject-english-language", "englang-analogy-comprehension"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Verbal Analogy (Bank / IBA / BCS Pattern)",
+      "slug": "englang-verbal-analogy",
+      "description": "Logical word-pair analogies covering synonym, antonym, degree, part-whole, worker-tool, cause-effect, category-member & location relationships.",
+      "sort_order": 1
+    },
+    {
+      "id": "englang-cloze-context-fill",
+      "parent_id": "englang-analogy-comprehension",
+      "ancestor_ids": ["subject-english-language", "englang-analogy-comprehension"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Contextual Fill-in-the-Blanks & Sentence Completion",
+      "slug": "englang-cloze-context-fill",
+      "description": "Single-blank and double-blank contextual sentence completion using logical contrast, cause-effect, definition & tone signals (Bank/IBA/GRE style).",
+      "sort_order": 2
+    },
+    {
+      "id": "englang-comprehension-composition",
+      "parent_id": "englang-analogy-comprehension",
+      "ancestor_ids": ["subject-english-language", "englang-analogy-comprehension"],
+      "depth": 2,
+      "track_group": "core-subject",
+      "name": "Reading Comprehension (Short Passages) & Composition Basics",
+      "slug": "englang-comprehension-composition",
+      "description": "Self-contained short reading comprehension MCQs (main idea, inference, tone, vocabulary-in-context) plus formal composition basics (paragraph, precis, letter, CV, report).",
+      "sort_order": 3
+    }
+  ]
+}
