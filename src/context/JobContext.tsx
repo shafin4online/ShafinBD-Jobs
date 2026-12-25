@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { Job, UserProfile, JobApplication, FilterState, ActiveTab, ApplicationStatus } from '../types';
 import { INITIAL_PROFILE } from '../data/initialData';
+import { useAppTheme } from '../hooks/useAppTheme';
 import {
   subscribeToJobs,
   subscribeToApplications,
@@ -194,21 +195,8 @@ export const JobProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(true);
   const [lang, setLang] = useState<'BN' | 'EN'>('BN');
 
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
-    return localStorage.getItem('theme') === 'dark';
-  });
-
-  useEffect(() => {
-    if (isDarkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-    }
-  }, [isDarkMode]);
-
-  const toggleDarkMode = () => setIsDarkMode((prev) => !prev);
+  const { isEffectiveDark: isDarkMode, toggleDarkMode: toggleAppThemeMode } = useAppTheme();
+  const toggleDarkMode = () => toggleAppThemeMode();
 
   const addCategory = (catName: string) => {
     if (!catName.trim()) return;

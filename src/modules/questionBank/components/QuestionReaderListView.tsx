@@ -537,7 +537,7 @@ export const QuestionReaderListView: React.FC<QuestionReaderListViewProps> = ({
   return (
     <div className="max-w-4xl mx-auto space-y-4 pb-16">
       {/* Top Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-blue-700 via-indigo-700 to-emerald-700 text-white p-4 sm:p-5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="theme-hero-banner rounded-2xl p-4 sm:p-5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -569,7 +569,7 @@ export const QuestionReaderListView: React.FC<QuestionReaderListViewProps> = ({
             <button
               type="button"
               onClick={onStartScopedQuiz}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+              className="theme-accent-btn px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
             >
               <Shuffle className="w-3.5 h-3.5" />
               <span>Random Quiz</span>

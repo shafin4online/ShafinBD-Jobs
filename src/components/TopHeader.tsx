@@ -1,8 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useJobContext } from '../context/JobContext';
-import { Menu, Search, Bookmark, Globe, User, LogOut, Settings, Sun, Moon, ChevronDown, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { Menu, Search, Bookmark, Globe, User, LogOut, Settings, Sun, Moon, ChevronDown, CheckCircle2, ShieldCheck, Palette } from 'lucide-react';
 import { t } from '../translations';
 import { APP_LOGO_URL } from '../constants';
+import { ThemePalettePicker } from './ThemePalettePicker';
+import { useAppTheme } from '../hooks/useAppTheme';
 
 interface TopHeaderProps {
   onToggleSidebar: () => void;
@@ -30,6 +32,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onToggleSidebar, onOpenMob
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const { toggleDarkMode: toggleRippleDarkMode, presetConfig } = useAppTheme();
 
   const isUserAdmin = isAdminLoggedIn;
 
@@ -50,7 +53,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onToggleSidebar, onOpenMob
   const userName = profile?.fullName || authUser?.displayName || 'User';
 
   return (
-    <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 shadow-xs transition-colors">
+    <header
+      className="sticky top-0 z-30 backdrop-blur-md border-b shadow-xs transition-colors"
+      style={{
+        backgroundColor: 'var(--theme-surface)',
+        borderColor: 'var(--theme-line-2)',
+        color: 'var(--theme-ink)',
+      }}
+    >
       <div className="flex items-center justify-between px-4 sm:px-6 h-16 max-w-7xl mx-auto">
         
         {/* Left Side: Mobile Menu Toggle + Logo Title */}
@@ -105,7 +115,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onToggleSidebar, onOpenMob
         </div>
 
         {/* Right Side Action Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+
+          {/* Quick Light/Dark Toggle + 6-Preset Palette Picker (Always accessible for all users) */}
+          <ThemePalettePicker onOpenStudio={() => setActiveTab('appearance')} />
 
           {/* Saved Jobs Badge (Hidden on mobile, shown on sm+) */}
           <button
@@ -218,7 +231,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onToggleSidebar, onOpenMob
                         </span>
                         
                         <button
-                          onClick={toggleDarkMode}
+                          onClick={(e) => toggleRippleDarkMode(e.currentTarget)}
                           className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                             isDarkMode ? 'bg-emerald-600' : 'bg-slate-300'
                           }`}
@@ -230,6 +243,21 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onToggleSidebar, onOpenMob
                           />
                         </button>
                       </div>
+
+                      <button
+                        onClick={() => {
+                          setActiveTab('appearance');
+                          setIsDropdownOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 text-[11px] font-bold hover:opacity-80 transition-opacity cursor-pointer"
+                        style={{ color: 'var(--theme-accent-text)' }}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Palette className="w-3.5 h-3.5" />
+                          <span>অ্যাপিয়ারেন্স স্টুডিও</span>
+                        </span>
+                        <span className="text-[10px] opacity-80">{presetConfig.labelBn}</span>
+                      </button>
                     </div>
 
                     {/* Logout Button */}

@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Tailwind CSS v4: enable class (.dark) and attribute ([data-theme="dark"]) dark mode */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --color-sidebar-theme: var(--theme-sidebar-bg, #405b53);
+}
+
 @font-face {
   font-family: 'ShafinBD';
   src: url('/shafinbd.ttf') format('truetype');
@@ -8,11 +15,70 @@
   font-display: swap;
 }
 
+/* ==========================================================================
+   1. Default Semantic Theme Tokens (Aviro — Forest & Gold fallback before JS)
+   ========================================================================== */
+:root {
+  --theme-bg: #e1e9e6;
+  --theme-surface: #fbfcfb;
+  --theme-surface-2: #f1f5f3;
+  --theme-field: #e6eeeb;
+  --theme-field-hi: #dce6e2;
+  --theme-ink: #172722;
+  --theme-ink-2: #334942;
+  --theme-muted: #556a63;
+  --theme-line: rgba(23, 39, 34, 0.09);
+  --theme-line-2: rgba(23, 39, 34, 0.17);
+  --theme-side: #405b53;
+  --theme-sidebar-bg: #405b53;
+  --theme-side-2: #39524b;
+  --theme-side-ink: #f4f1e6;
+  --theme-deep: #405b53;
+  --theme-deep-2: #576f68;
+  --theme-deep-ink: #f6f5ef;
+  --theme-accent: #d5a42c;
+  --theme-primary: #d5a42c;
+  --theme-accent-hi: #daaf45;
+  --theme-primary-hover: #daaf45;
+  --theme-accent-ink: #1a2824;
+  --theme-accent-tint: #d5a42c24;
+  --theme-primary-soft: #d5a42c24;
+  --theme-accent-text: #8c6509;
+}
+
+html[data-theme="dark"] {
+  --theme-bg: #0f1513;
+  --theme-surface: #19211e;
+  --theme-surface-2: #1f2925;
+  --theme-field: #24302b;
+  --theme-field-hi: #2d3b35;
+  --theme-ink: #ebefee;
+  --theme-ink-2: #d4ded9;
+  --theme-muted: #9eb0a8;
+  --theme-line: rgba(235, 239, 238, 0.09);
+  --theme-line-2: rgba(235, 239, 238, 0.18);
+  --theme-side: #1f2c28;
+  --theme-sidebar-bg: #1f2c28;
+  --theme-side-2: #1b2723;
+  --theme-side-ink: #f4f1e6;
+  --theme-deep: #24332e;
+  --theme-deep-2: #3b4944;
+  --theme-deep-ink: #f6f5ef;
+}
+
+/* ==========================================================================
+   2. Base Typography & Smooth Circular View Transitions
+   ========================================================================== */
 @layer base {
   * {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+  }
+
+  html, body {
+    background-color: var(--theme-bg);
+    color: var(--theme-ink);
   }
 
   body, input, button, select, textarea {
@@ -32,10 +98,370 @@
   }
 }
 
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* ==========================================================================
+   3. Light Mode Subtle Tinted Surface Alignment + Deep Theme Hero Banner
+   ========================================================================== */
+html[data-theme="light"] .theme-app-shell {
+  background-color: var(--theme-bg);
+  color: var(--theme-ink);
+}
+
+.theme-hero-banner {
+  background: linear-gradient(135deg, var(--theme-deep) 0%, var(--theme-deep-2) 100%);
+  color: var(--theme-deep-ink);
+}
+
+.theme-accent-btn {
+  background-color: var(--theme-accent);
+  color: var(--theme-accent-ink);
+}
+
+.theme-accent-btn:hover {
+  background-color: var(--theme-accent-hi);
+}
+
+/* ==========================================================================
+   4. Sidebar Active Concave Cutout Pill (Desktop Light & Dark Mode)
+   ========================================================================== */
+@media (min-width: 1024px) {
+  .sidebar-cutout-pill {
+    position: relative;
+    background-color: var(--theme-bg) !important;
+    color: var(--theme-ink) !important;
+    border-radius: 24px 0 0 24px !important;
+    margin-right: -12px;
+    padding-right: 24px !important;
+    box-shadow: none !important;
+  }
+
+  .sidebar-cutout-pill::before,
+  .sidebar-cutout-pill::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    width: 20px;
+    height: 20px;
+    pointer-events: none;
+  }
+
+  .sidebar-cutout-pill::before {
+    top: -20px;
+    background: radial-gradient(circle at 0 0, transparent 20px, var(--theme-bg) 20.5px);
+  }
+
+  .sidebar-cutout-pill::after {
+    bottom: -20px;
+    background: radial-gradient(circle at 0 100%, transparent 20px, var(--theme-bg) 20.5px);
+  }
+
+  .sidebar-cutout-pill .sidebar-cutout-fg {
+    color: var(--theme-ink) !important;
+  }
+
+  .sidebar-cutout-pill .sidebar-cutout-icon {
+    color: var(--theme-accent-text) !important;
+  }
+}
+
+/* ==========================================================================
+   5. Global Dark Mode Semantic Utility Overrides (Strictly Print-Safe)
+   ========================================================================== */
+
+/* 5A. Primary Cards, Header & White Surfaces */
+html[data-theme="dark"] .bg-white:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .sm\:bg-white:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-white\/95:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-white\/90:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-white\/80:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-white\/70:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-white\/60:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-white\/50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-\[\#FAF9FF\]:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-\[\#FDFCEF\]:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-\[\#F8FAFC\]:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: var(--theme-surface, #19211e) !important;
+  color: var(--theme-ink, #ebefee) !important;
+}
+
+/* Subtle Neutral Secondary Surfaces */
+html[data-theme="dark"] .bg-slate-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-slate-50\/80:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-slate-50\/60:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-slate-50\/50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-gray-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-zinc-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: var(--theme-surface-2, #1f2925) !important;
+}
+
+/* Muted Gray Fields, Chips & Pills */
+html[data-theme="dark"] .bg-slate-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-slate-100\/80:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-slate-100\/70:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-slate-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-gray-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-gray-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: var(--theme-field, #24302b) !important;
+}
+
+/* Hover States */
+html[data-theme="dark"] .hover\:bg-white:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .hover\:bg-slate-50:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .hover\:bg-slate-100:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .hover\:bg-slate-200:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .hover\:bg-gray-50:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .hover\:bg-gray-100:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: var(--theme-field-hi, #2d3b35) !important;
+}
+
+/* Light Tailwind Gradients -> Dark Surface Gradients */
+html[data-theme="dark"] .from-white:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .from-slate-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .from-indigo-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .from-blue-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .from-emerald-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  --tw-gradient-from: var(--theme-surface-2, #1f2925) !important;
+}
+
+html[data-theme="dark"] .via-white:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .via-slate-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  --tw-gradient-via: var(--theme-surface, #19211e) !important;
+}
+
+html[data-theme="dark"] .to-white:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .to-slate-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .to-emerald-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .to-blue-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .to-indigo-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  --tw-gradient-to: var(--theme-surface, #19211e) !important;
+}
+
+/* 5B. Pastel Callout Tints (50 / 100 Scales in Dark Mode) */
+html[data-theme="dark"] .bg-emerald-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-emerald-50\/70:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-teal-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+html[data-theme="dark"] .bg-emerald-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-teal-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(16, 185, 129, 0.22) !important;
+}
+
+html[data-theme="dark"] .bg-indigo-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(99, 102, 241, 0.16) !important;
+}
+html[data-theme="dark"] .bg-indigo-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(99, 102, 241, 0.24) !important;
+}
+
+html[data-theme="dark"] .bg-blue-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-cyan-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(59, 130, 246, 0.16) !important;
+}
+html[data-theme="dark"] .bg-blue-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-cyan-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(59, 130, 246, 0.24) !important;
+}
+
+html[data-theme="dark"] .bg-purple-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-violet-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(168, 85, 247, 0.16) !important;
+}
+html[data-theme="dark"] .bg-purple-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-violet-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(168, 85, 247, 0.24) !important;
+}
+
+html[data-theme="dark"] .bg-amber-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-orange-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-yellow-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(213, 164, 44, 0.16) !important;
+}
+html[data-theme="dark"] .bg-amber-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-orange-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-yellow-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(213, 164, 44, 0.25) !important;
+}
+
+html[data-theme="dark"] .bg-rose-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-red-50:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(244, 63, 94, 0.16) !important;
+}
+html[data-theme="dark"] .bg-rose-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .bg-red-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(244, 63, 94, 0.24) !important;
+}
+
+/* Pastel Hover Tints in Dark Mode */
+html[data-theme="dark"] .hover\:bg-emerald-50:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(16, 185, 129, 0.2) !important;
+}
+html[data-theme="dark"] .hover\:bg-blue-50:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(59, 130, 246, 0.2) !important;
+}
+html[data-theme="dark"] .hover\:bg-indigo-50:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(99, 102, 241, 0.2) !important;
+}
+html[data-theme="dark"] .hover\:bg-amber-50:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .hover\:bg-orange-50:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(213, 164, 44, 0.22) !important;
+}
+html[data-theme="dark"] .hover\:bg-rose-50:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .hover\:bg-red-50:hover:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  background-color: rgba(244, 63, 94, 0.2) !important;
+}
+
+/* 5C. Typography Color Mapping in Dark Mode */
+html[data-theme="dark"] .text-slate-950:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-slate-900:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-gray-900:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-blue-950:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-indigo-950:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-\[\#172554\]:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: var(--theme-ink, #ebefee) !important;
+}
+
+html[data-theme="dark"] .text-slate-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-gray-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-blue-900:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-indigo-900:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: var(--theme-ink-2, #d4ded9) !important;
+}
+
+html[data-theme="dark"] .text-slate-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-slate-600:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-gray-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-gray-600:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: var(--theme-muted, #b4c2bc) !important;
+}
+
+html[data-theme="dark"] .text-slate-500:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-gray-500:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: var(--theme-muted, #94a79f) !important;
+}
+
+/* Keep dark ink legible on bright accent buttons (e.g. bg-emerald-400, bg-amber-400/500) */
+html[data-theme="dark"] .bg-emerald-400.text-slate-950,
+html[data-theme="dark"] .bg-emerald-300.text-slate-950,
+html[data-theme="dark"] .bg-amber-400.text-slate-950,
+html[data-theme="dark"] .bg-amber-500.text-slate-950 {
+  color: #090d0c !important;
+}
+
+/* Semantic Colored Text Luminance Boost (WCAG AA on dark cards) */
+html[data-theme="dark"] .text-emerald-950:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-emerald-900:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-emerald-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-emerald-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-teal-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-teal-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: #6ee7b7 !important;
+}
+
+html[data-theme="dark"] .text-indigo-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-indigo-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-indigo-600:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: #a5b4fc !important;
+}
+
+html[data-theme="dark"] .text-blue-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-blue-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-blue-600:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-cyan-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: #93c5fd !important;
+}
+
+html[data-theme="dark"] .text-purple-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-purple-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-violet-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: #d8b4fe !important;
+}
+
+html[data-theme="dark"] .text-amber-950:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-amber-900:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-amber-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-amber-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-orange-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-orange-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: #fcd34d !important;
+}
+
+html[data-theme="dark"] .text-rose-900:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-rose-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-rose-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-red-800:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .text-red-700:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  color: #fda4af !important;
+}
+
+/* 5D. Borders & Dividers in Dark Mode */
+html[data-theme="dark"] .border-slate-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-slate-200\/80:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-slate-300:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-gray-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-gray-300:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  border-color: var(--theme-line-2, rgba(235, 239, 238, 0.18)) !important;
+}
+
+html[data-theme="dark"] .border-slate-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-gray-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-emerald-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-emerald-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-blue-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-blue-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-indigo-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-indigo-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-amber-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-amber-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-orange-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-rose-100:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *),
+html[data-theme="dark"] .border-rose-200:not(.print-content):not(.print-content *):not(.print-paper-preview):not(.print-paper-preview *) {
+  border-color: var(--theme-line, rgba(235, 239, 238, 0.12)) !important;
+}
+
+/* Native Inputs in Dark Mode */
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.print-paper-preview *):not(.print-content *),
+html[data-theme="dark"] select:not(.print-paper-preview *):not(.print-content *),
+html[data-theme="dark"] textarea:not(.print-paper-preview *):not(.print-content *) {
+  background-color: var(--theme-field, #24302b) !important;
+  color: var(--theme-ink, #ebefee) !important;
+  border-color: var(--theme-line-2, rgba(235, 239, 238, 0.18)) !important;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: var(--theme-muted, #94a79f) !important;
+}
+
+/* ==========================================================================
+   6. Print & Document Preview Safety (Always Crisp White Paper)
+   ========================================================================== */
+.print-paper-preview {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  color-scheme: light !important;
+}
+
 @media print {
+  html,
+  html[data-theme="dark"],
   body {
     background-color: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
+    color-scheme: light !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -59,5 +485,3 @@
     margin: 8mm 8mm 8mm 8mm;
   }
 }
-
-

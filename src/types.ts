@@ -194,6 +194,7 @@ export type ActiveTab =
   | 'saved-jobs'
   | 'applications' 
   | 'profile' 
+  | 'appearance'
   | 'admin' 
   | 'deploy-guide'
   | 'privacy-policy'

@@ -64,12 +64,19 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose }) =
 
       {/* Admin Sidebar Container */}
       <aside 
-        className={`fixed top-0 left-0 bottom-0 w-64 sm:w-72 bg-slate-950 border-r border-amber-500/20 z-50 flex flex-col transition-transform duration-300 ease-in-out ${
+        className={`fixed top-0 left-0 bottom-0 w-64 sm:w-72 border-r border-white/10 z-50 flex flex-col transition-transform duration-300 ease-in-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
+        style={{
+          backgroundColor: 'var(--theme-side, var(--theme-sidebar-bg))',
+          color: 'var(--theme-side-ink, #f4f1e6)',
+        }}
       >
         {/* Brand Header */}
-        <div className="p-4 border-b border-amber-500/20 flex items-center justify-between bg-slate-900/50">
+        <div
+          className="p-4 border-b border-white/10 flex items-center justify-between"
+          style={{ backgroundColor: 'var(--theme-side-2)' }}
+        >
           <div className="flex items-center gap-3">
             <img 
               src={APP_LOGO_URL} 
@@ -106,13 +113,21 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose }) =
                 onClick={() => handleSubTabClick(item.id)}
                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-extrabold transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 ring-1 ring-amber-400'
-                    : 'text-amber-200/90 hover:bg-amber-500/15 hover:text-amber-300'
+                    ? 'sidebar-cutout-pill shadow-lg'
+                    : 'text-white/85 hover:bg-white/10 hover:text-white'
                 }`}
+                style={
+                  isActive
+                    ? {
+                        backgroundColor: 'var(--theme-accent)',
+                        color: 'var(--theme-accent-ink)',
+                      }
+                    : undefined
+                }
               >
                 <div className="flex items-center gap-2.5">
-                  <Icon className={`w-4.5 h-4.5 ${isActive ? 'text-slate-950' : 'text-amber-400'}`} />
-                  <span>{item.label}</span>
+                  <Icon className={`w-4.5 h-4.5 ${isActive ? 'sidebar-cutout-icon' : 'text-amber-300'}`} />
+                  <span className={isActive ? 'sidebar-cutout-fg' : ''}>{item.label}</span>
                 </div>
               </button>
             );
@@ -120,7 +135,10 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose }) =
         </div>
 
         {/* Admin Footer User Info */}
-        <div className="p-3 border-t border-slate-800/80 bg-slate-900/60">
+        <div
+          className="p-3 border-t border-white/10"
+          style={{ backgroundColor: 'var(--theme-side-2)' }}
+        >
           <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-800/60 border border-amber-500/10">
             <div className="flex items-center gap-2.5 overflow-hidden">
               <div className="w-8 h-8 rounded-full bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 font-black text-xs shrink-0">

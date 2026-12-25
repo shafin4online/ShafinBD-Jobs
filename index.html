@@ -16,6 +16,38 @@
 
     <title>ShafinBD Jobs - চাকরির খবর ও ভর্তি বিজ্ঞপ্তি পোর্টাল</title>
 
+    <!-- Zero-FOUC Theme Boot Script: applies preset, light/dark mode & .dark class before CSS/React paint -->
+    <script>
+      (function () {
+        try {
+          var validPresets = ['aviro', 'emerald', 'blue', 'purple', 'terracotta', 'crimson'];
+          var preset = localStorage.getItem('shafin_theme_preset_v2') || 'aviro';
+          if (validPresets.indexOf(preset) === -1) preset = 'aviro';
+
+          var mode = localStorage.getItem('shafin_theme_mode');
+          if (!mode) {
+            mode = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light';
+          }
+          var effective = mode;
+          if (mode === 'system') {
+            effective = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          } else if (mode !== 'dark' && mode !== 'light') {
+            effective = 'light';
+          }
+
+          var root = document.documentElement;
+          root.setAttribute('data-preset', preset);
+          root.setAttribute('data-theme', effective);
+          if (effective === 'dark') {
+            root.classList.add('dark');
+          } else {
+            root.classList.remove('dark');
+          }
+          root.style.colorScheme = effective;
+        } catch (e) {}
+      })();
+    </script>
+
     <link rel="preload" href="/shafinbd.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

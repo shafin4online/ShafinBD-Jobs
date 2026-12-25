@@ -20,8 +20,10 @@ import {
   X,
   User as UserIcon,
   Award,
-  BookOpen
+  BookOpen,
+  Palette
 } from 'lucide-react';
+import { useAppTheme } from '../hooks/useAppTheme';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -41,6 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   } = useJobContext();
 
   const savedJobsCount = profile?.savedJobs?.length || 0;
+  const { presetConfig } = useAppTheme();
 
   const handleTabClick = (tab: ActiveTab) => {
     if ((tab === 'profile' || tab === 'applications') && !authUser) {
@@ -82,12 +85,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed top-0 left-0 bottom-0 w-64 sm:w-72 bg-slate-900 text-slate-100 border-r border-slate-800 z-50 flex flex-col transition-transform duration-300 ease-in-out ${
+        className={`fixed top-0 left-0 bottom-0 w-64 sm:w-72 border-r border-white/10 z-50 flex flex-col transition-transform duration-300 ease-in-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
+        style={{
+          backgroundColor: 'var(--theme-side, var(--theme-sidebar-bg))',
+          color: 'var(--theme-side-ink, #f4f1e6)',
+        }}
       >
         {/* Brand Header */}
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+        <div className="p-4 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 flex items-center justify-center shrink-0 overflow-hidden">
               <img 
@@ -135,24 +142,64 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                   onClick={() => handleTabClick(item.id)}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-bold transition-all cursor-pointer ${
                     isActive
-                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
-                      : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                      ? 'sidebar-cutout-pill shadow-md'
+                      : 'text-white/80 hover:bg-white/10 hover:text-white'
                   }`}
+                  style={
+                    isActive
+                      ? {
+                          backgroundColor: 'var(--theme-accent)',
+                          color: 'var(--theme-accent-ink)',
+                        }
+                      : undefined
+                  }
                 >
                   <div className="flex items-center gap-2.5">
-                    <Icon className={`w-4 h-4 ${isActive ? 'text-white' : isSavedTab ? 'text-amber-400 fill-amber-400/30' : 'text-slate-400'}`} />
-                    <span>{t(item.key, lang)}</span>
+                    <Icon
+                      className={`w-4 h-4 ${
+                        isActive
+                          ? 'sidebar-cutout-icon'
+                          : isSavedTab
+                          ? 'text-amber-300 fill-amber-300/30'
+                          : 'text-white/65'
+                      }`}
+                    />
+                    <span className={isActive ? 'sidebar-cutout-fg font-extrabold' : ''}>
+                      {t(item.key, lang)}
+                    </span>
                   </div>
                   {isSavedTab ? (
-                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-black ${
-                      isActive ? 'bg-amber-400 text-slate-950' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                    }`}>
+                    <span
+                      className="text-[11px] px-2 py-0.5 rounded-full font-black"
+                      style={
+                        isActive
+                          ? {
+                              backgroundColor: 'var(--theme-accent)',
+                              color: 'var(--theme-accent-ink)',
+                            }
+                          : {
+                              backgroundColor: 'rgba(255,255,255,0.12)',
+                              color: 'var(--theme-side-ink)',
+                            }
+                      }
+                    >
                       {savedJobsCount}
                     </span>
                   ) : item.badge ? (
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${
-                      isActive ? 'bg-white/20 text-white' : 'bg-slate-800 text-emerald-400 border border-emerald-500/30'
-                    }`}>
+                    <span
+                      className="text-[10px] px-1.5 py-0.5 rounded-md font-bold"
+                      style={
+                        isActive
+                          ? {
+                              backgroundColor: 'var(--theme-accent-tint)',
+                              color: 'var(--theme-accent-text)',
+                            }
+                          : {
+                              backgroundColor: 'rgba(255,255,255,0.12)',
+                              color: 'var(--theme-side-ink)',
+                            }
+                      }
+                    >
                       {item.badge}
                     </span>
                   ) : null}
@@ -185,41 +232,78 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           </div>
         </div>
 
-        {/* Footer Language Switcher + User Info */}
-        <div className="p-3 bg-slate-950/80 border-t border-slate-800 space-y-2">
+        {/* Footer Language Switcher + Appearance Studio + User Info */}
+        <div
+          className="p-3 border-t border-white/10 space-y-2"
+          style={{ backgroundColor: 'var(--theme-side-2)' }}
+        >
+          {/* Appearance Studio Shortcut Row */}
+          <button
+            type="button"
+            onClick={() => handleTabClick('appearance')}
+            className="w-full flex items-center justify-between p-2 rounded-xl border border-white/10 hover:bg-white/10 transition-colors cursor-pointer"
+            style={{ backgroundColor: activeTab === 'appearance' ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.14)' }}
+          >
+            <span className="text-xs font-extrabold text-white/90 flex items-center gap-2">
+              <Palette className="w-4 h-4" style={{ color: 'var(--theme-accent)' }} />
+              <span>থিম ও ডার্ক মোড</span>
+            </span>
+            <span
+              className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold"
+              style={{
+                backgroundColor: 'var(--theme-accent)',
+                color: 'var(--theme-accent-ink)',
+              }}
+            >
+              {presetConfig.labelBn}
+            </span>
+          </button>
+
           {/* Language Switch Row */}
-          <div className="flex items-center justify-between p-2 bg-slate-900 rounded-xl border border-slate-800">
-            <span className="text-xs font-extrabold text-slate-300 flex items-center gap-2">
-              <Globe className="w-4 h-4 text-emerald-400" />
+          <div
+            className="flex items-center justify-between p-2 rounded-xl border border-white/10"
+            style={{ backgroundColor: 'rgba(0,0,0,0.14)' }}
+          >
+            <span className="text-xs font-extrabold text-white/90 flex items-center gap-2">
+              <Globe className="w-4 h-4" style={{ color: 'var(--theme-accent)' }} />
               <span>ভাষা (Language)</span>
             </span>
             <button
               onClick={() => setLang(lang === 'BN' ? 'EN' : 'BN')}
-              className="px-2.5 py-1 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 font-extrabold text-xs rounded-lg border border-emerald-500/30 transition-colors cursor-pointer"
+              className="px-2.5 py-1 bg-white/15 hover:bg-white/25 text-white font-extrabold text-xs rounded-lg border border-white/15 transition-colors cursor-pointer"
             >
               {lang === 'BN' ? 'বাংলা (BN)' : 'English (EN)'}
             </button>
           </div>
 
           {authUser ? (
-            <div className="flex items-center justify-between gap-2 p-2 bg-slate-900 rounded-xl border border-slate-800">
+            <div
+              className="flex items-center justify-between gap-2 p-2 rounded-xl border border-white/10"
+              style={{ backgroundColor: 'rgba(0,0,0,0.14)' }}
+            >
               <div className="flex items-center gap-2 overflow-hidden">
                 {authUser.photoURL ? (
                   <img src={authUser.photoURL} alt="User" className="w-8 h-8 rounded-lg object-cover" />
                 ) : (
-                  <div className="w-8 h-8 rounded-lg bg-emerald-600/30 text-emerald-400 font-bold flex items-center justify-center shrink-0">
+                  <div
+                    className="w-8 h-8 rounded-lg font-bold flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: 'var(--theme-accent)',
+                      color: 'var(--theme-accent-ink)',
+                    }}
+                  >
                     {authUser.displayName?.[0] || 'U'}
                   </div>
                 )}
                 <div className="overflow-hidden">
                   <p className="text-xs font-bold text-white truncate">{profile?.fullName || authUser.displayName || 'User'}</p>
-                  <p className="text-[10px] text-slate-400 truncate">{authUser.email}</p>
+                  <p className="text-[10px] text-white/65 truncate">{authUser.email}</p>
                 </div>
               </div>
               <button
                 onClick={logoutUser}
                 title="লগআউট"
-                className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                className="p-1.5 text-white/70 hover:text-rose-300 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -227,7 +311,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           ) : (
             <button
               onClick={() => { setShowAuthModal(true); onClose(); }}
-              className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full py-2.5 px-3 font-extrabold text-xs rounded-xl flex items-center justify-center gap-2 transition-opacity hover:opacity-95 cursor-pointer shadow-sm"
+              style={{
+                backgroundColor: 'var(--theme-accent)',
+                color: 'var(--theme-accent-ink)',
+              }}
             >
               <UserIcon className="w-4 h-4" />
               <span>সাইন ইন / রেজিস্ট্রেশন</span>

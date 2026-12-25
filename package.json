@@ -17,7 +17,7 @@
     "db:import": "tsx scripts/db-import-jsonl.ts",
     "db:backup": "tsx scripts/db-backup.ts",
     "db:draft-explanations": "tsx scripts/draft-explanations.ts",
-    "test": "tsx --test src/modules/questionBank/utils/csvQuestionParser.test.ts src/modules/questionBank/utils/banglaTaxonomyMap.test.ts src/modules/questionBank/utils/questionBankRouter.test.ts api/_lib/postgres.test.ts api/_lib/questionBank.test.ts api/_lib/authorization.test.ts api/_lib/importLogic.test.ts scripts/migrationBackup.test.ts tests/express5Routing.test.mjs",
+    "test": "tsx --test src/hooks/useAppTheme.test.ts src/modules/questionBank/utils/csvQuestionParser.test.ts src/modules/questionBank/utils/banglaTaxonomyMap.test.ts src/modules/questionBank/utils/questionBankRouter.test.ts api/_lib/postgres.test.ts api/_lib/questionBank.test.ts api/_lib/authorization.test.ts api/_lib/importLogic.test.ts scripts/migrationBackup.test.ts tests/express5Routing.test.mjs",
     "test:firestore-rules": "npx --yes firebase-tools@15.37.0 emulators:exec --project demo-shafinbdjobs --only firestore \"node --test tests/firestore.rules.test.mjs\""
   },
   "dependencies": {

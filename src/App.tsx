@@ -18,6 +18,7 @@ import { parseToDate } from './context/jobLifecycle';
 import { LoginRequiredCard } from './components/LoginRequiredCard';
 import { MobileFilterModal } from './components/MobileFilterModal';
 import { SavedJobsList } from './components/profile/SavedJobsList';
+import { AppearanceStudioView } from './components/AppearanceStudioView';
 const AdminPanel = lazy(() => import('./components/AdminPanel').then((module) => ({ default: module.AdminPanel })));
 const QuestionBankMain = lazy(() => import('./modules/questionBank/components/QuestionBankMain').then((module) => ({ default: module.QuestionBankMain })));
 
@@ -234,7 +235,10 @@ const MainContent: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100/70 text-slate-800 flex flex-col">
+    <div
+      className="theme-app-shell min-h-screen flex flex-col transition-colors duration-200"
+      style={{ backgroundColor: 'var(--theme-bg)', color: 'var(--theme-ink)' }}
+    >
       {/* Fixed Sidebar */}
       {isUserAdmin && activeTab === 'admin' ? (
         <AdminSidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
@@ -311,6 +315,11 @@ const MainContent: React.FC = () => {
                 description="আপনার আবেদনের তালিকা ও বিবরণ দেখতে অনুগ্রহ করে সাইন ইন করুন।"
               />
             )
+          )}
+
+          {/* TAB: APPEARANCE & THEME STUDIO */}
+          {activeTab === 'appearance' && (
+            <AppearanceStudioView onBack={() => setActiveTab('jobs')} />
           )}
 
           {/* TAB: ADMIN PANEL */}

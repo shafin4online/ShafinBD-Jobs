@@ -42,7 +42,7 @@ export const CvDownloadModal: React.FC<CvDownloadModalProps> = ({ isOpen, onClos
         </div>
 
         {/* CV Document Container */}
-        <div className="p-8 sm:p-12 space-y-6 bg-white font-sans text-slate-800 print:p-6" id="cv-print-area">
+        <div className="print-paper-preview p-8 sm:p-12 space-y-6 bg-white font-sans text-slate-800 print:p-6" id="cv-print-area">
           
           {/* Header Section */}
           <div className="flex items-start justify-between border-b-2 border-emerald-600 pb-6 gap-6">

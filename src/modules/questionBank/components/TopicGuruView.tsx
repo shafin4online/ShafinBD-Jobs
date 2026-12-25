@@ -256,8 +256,8 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
 
     return (
       <div className="max-w-4xl mx-auto space-y-4 pb-14">
-        {/* Top Blue/Emerald Header Banner (LiveMCQ Topic Guru style) */}
-        <div className="rounded-2xl bg-gradient-to-r from-blue-700 via-indigo-700 to-emerald-700 text-white px-4 py-4 sm:px-6 sm:py-5 shadow-md">
+        {/* Top Theme Hero Banner */}
+        <div className="theme-hero-banner rounded-2xl px-4 py-4 sm:px-6 sm:py-5 shadow-md">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <button
@@ -293,7 +293,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateSection('my-section')}
-                className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                className="theme-accent-btn px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <UserCheck className="w-3.5 h-3.5" />
                 <span>My Section</span>
@@ -715,7 +715,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
     return (
       <div className="max-w-4xl mx-auto space-y-4 pb-14">
         {/* Header */}
-        <div className="rounded-2xl bg-gradient-to-r from-blue-700 via-indigo-700 to-emerald-700 text-white p-4 sm:p-5 shadow-md space-y-3">
+        <div className="theme-hero-banner rounded-2xl p-4 sm:p-5 shadow-md space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
@@ -744,7 +744,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
               <button
                 type="button"
                 onClick={() => openQuizForBanglaNode(currentNode)}
-                className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                className="theme-accent-btn px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Shuffle className="w-3.5 h-3.5" />
                 <span>Random Quiz</span>
@@ -849,7 +849,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
   return (
     <div className="max-w-4xl mx-auto space-y-4 pb-14">
       {/* Header */}
-      <div className="rounded-2xl bg-gradient-to-r from-blue-700 via-indigo-700 to-emerald-700 text-white p-4 sm:p-5 shadow-md space-y-3">
+      <div className="theme-hero-banner rounded-2xl p-4 sm:p-5 shadow-md space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -908,7 +908,7 @@ export const TopicGuruView: React.FC<TopicGuruViewProps> = ({
                   getTopicNodeUrl(subSlug, activeTopic ? activeTopic.slug || activeTopic.id : null, null, 'quiz')
                 )
               }
-              className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              className="theme-accent-btn px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Shuffle className="w-3.5 h-3.5" />
               <span>Random Quiz</span>
